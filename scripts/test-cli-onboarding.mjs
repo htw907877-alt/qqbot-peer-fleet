@@ -64,7 +64,7 @@ function runNodeAsync(args, { cwd = REPO_ROOT, timeout = 25000 } = {}) {
   });
 }
 
-test('onboarding CLI: init-wizard, doctor, copy-token, and fleet-up --smoke-exit work end-to-end', { timeout: 35000 }, async () => {
+test('onboarding CLI: init-wizard, doctor, copy-token, and fleet-up --smoke-exit work end-to-end', { timeout: 60000 }, async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-fleet-onboard-'));
   const fakeDshHome = path.join(tmpDir, 'dsh-home');
   const fakeSnowDir = path.join(tmpDir, 'SnowLuma');
@@ -156,6 +156,7 @@ test('onboarding CLI: init-wizard, doctor, copy-token, and fleet-up --smoke-exit
       '--bot2-qq=100000002',
       '--model1=openai/deepseek-chat',
       '--model2=openai/gpt-4o-mini',
+      '--skip-dsh-discover',
       '--force',
     ], { cwd: REPO_ROOT, timeout: 15000 });
     assert.equal(initRes.status, 0, `init-wizard failed:\n${initRes.stdout}\n${initRes.stderr}`);
@@ -178,6 +179,7 @@ test('onboarding CLI: init-wizard, doctor, copy-token, and fleet-up --smoke-exit
       path.join('scripts', 'doctor.mjs'),
       '--root', tmpDir,
       '--dsh-home', fakeDshHome,
+      '--skip-dsh-discover',
       '--json',
     ], { cwd: REPO_ROOT, timeout: 15000 });
     assert.equal(docRes.status, 0, `doctor failed:\n${docRes.stdout}\n${docRes.stderr}`);
@@ -197,6 +199,7 @@ test('onboarding CLI: init-wizard, doctor, copy-token, and fleet-up --smoke-exit
       path.join('scripts', 'doctor.mjs'),
       '--root', tmpDir,
       '--dsh-home', fakeDshHome,
+      '--skip-dsh-discover',
       '--json',
     ], { cwd: REPO_ROOT, timeout: 15000 });
     assert.equal(docBad.status, 1);

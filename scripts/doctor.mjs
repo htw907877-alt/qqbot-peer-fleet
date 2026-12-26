@@ -182,8 +182,11 @@ for (const b of bots) {
 }
 
 // 4. DSH reachability & profile integration
-const discovered = await discoverDshPort().catch(() => null);
-if (discovered?.baseUrl) {
+const skipDshDiscover = argv.includes('--skip-dsh-discover');
+const discovered = skipDshDiscover ? null : await discoverDshPort().catch(() => null);
+if (skipDshDiscover) {
+  push('dsh:server', 'warn', '已跳过 DSH 端口扫描（--skip-dsh-discover）');
+} else if (discovered?.baseUrl) {
   push('dsh:server', 'ok', `DSH 服务在线（${discovered.baseUrl}，来源=${discovered.source}）`);
 } else {
   push('dsh:server', 'warn', '未探测到运行中的 DSH 服务', '请启动 DeepSeek Harness 桌面端或确认端口配置');

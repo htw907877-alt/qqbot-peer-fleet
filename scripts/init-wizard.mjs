@@ -107,8 +107,10 @@ const workspaceRoot = path.resolve(outRoot, '..');
 const dshHome = path.resolve(flags.get('dsh-home') || process.env.DSH_HOME || path.join(os.homedir(), '.dsh'));
 const snowDir = path.resolve(flags.get('snowluma-dir') || path.join(workspaceRoot, 'SnowLuma'));
 
-const dshDiscovered = await discoverDshPort().catch(() => null);
-const defaultDshUrl = dshDiscovered?.baseUrl || 'http://127.0.0.1:3080';
+const skipDshDiscover = flags.get('skip-dsh-discover') === 'true';
+const dshUrlFlag = flags.get('dsh-url') || '';
+const dshDiscovered = (skipDshDiscover || dshUrlFlag) ? null : await discoverDshPort().catch(() => null);
+const defaultDshUrl = dshUrlFlag || dshDiscovered?.baseUrl || 'http://127.0.0.1:3080';
 const models = loadAvailableModels(dshHome);
 
 let rl = null;
