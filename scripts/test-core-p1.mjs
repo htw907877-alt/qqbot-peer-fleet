@@ -451,13 +451,13 @@ test('time-cognition: 模型视图与时间锚点直接携带今天与明天星�
     degradeStaleClocks,
   } = await import('../plugins/qq-time-guard/index.mjs');
 
-  const thuNight = new Date('2026-12-03T21:03:00+08:00');
+  const thuNight = new Date(2026, 11, 3, 21, 3, 0);
   const anchor = formatLocalClockAnchor(thuNight, { withSeconds: true });
   assert.ok(anchor.includes('2026/12/3'), '含年月日');
   assert.ok(anchor.includes('今天：2026年12月3日 星期四'), '写明今天完整年月日与星期四');
   assert.ok(anchor.includes('明天：2026年12月4日 星期五'), '写明明天完整年月日与星期五');
 
-  const newYearsEve = new Date('2026-12-31T23:55:00+08:00');
+  const newYearsEve = new Date(2026, 11, 31, 23, 55, 0);
   const nyAnchor = formatLocalClockAnchor(newYearsEve, { withSeconds: false });
   assert.ok(nyAnchor.includes('明天：2027年1月1日 星期五'), '跨年日期明天推算准确并带年份');
 
@@ -465,12 +465,12 @@ test('time-cognition: 模型视图与时间锚点直接携带今天与明天星�
   assert.equal(formatMessageTimeText(100006), '');
   assert.equal(formatMessageTimeText(thuNight.getTime(), thuNight.getTime()), '12/03 周四 21:03');
   assert.equal(
-    formatMessageTimeText(new Date('2027-01-05T20:00:00+08:00').getTime(), thuNight.getTime()),
+    formatMessageTimeText(new Date(2027, 0, 5, 20, 0, 0).getTime(), thuNight.getTime()),
     '2027/01/05 周二 20:00',
     '跨年未来时间应自动带 YYYY/'
   );
   assert.equal(
-    formatMessageTimeText(new Date('2025-12-25T08:49:00+08:00').getTime(), thuNight.getTime()),
+    formatMessageTimeText(new Date(2025, 11, 25, 8, 49, 0).getTime(), thuNight.getTime()),
     '2025/12/25 周四 08:49',
     '跨年历史时间应自动带 YYYY/'
   );
@@ -491,13 +491,13 @@ test('time-cognition: 模型视图与时间锚点直接携带今天与明天星�
   assert.equal(stamps.length, 1);
   assert.equal(stamps[0].label.includes('undefined'), false, 'extractStamps 不再产出 :undefined');
 
-  const staleClock = buildClockText(new Date('2026-12-03T18:00:00+08:00'));
+  const staleClock = buildClockText(new Date(2026, 11, 3, 18, 0, 0));
   const degraded = degradeStaleClocks(staleClock, Math.floor(thuNight.getTime() / 1000));
   assert.equal(degraded.changed, 1);
   assert.ok(degraded.text.includes('【历史快照·非当前】'));
 
   const nowSec = Math.floor(thuNight.getTime() / 1000);
-  const staleHead = `【当前时间】${formatLocalClockAnchor(new Date('2026-12-03T18:00:00+08:00'))}\n对话正文`;
+  const staleHead = `【当前时间】${formatLocalClockAnchor(new Date(2026, 11, 3, 18, 0, 0))}\n对话正文`;
   const marked = markStaleTimestamps(staleHead, nowSec, nowSec);
   assert.equal(marked.changed, 1);
   assert.ok(marked.text.startsWith('【历史快照·非当前】【当前时间】'));

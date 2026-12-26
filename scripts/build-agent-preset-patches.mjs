@@ -219,7 +219,8 @@ export function buildPatches({
     const file = patchFileFor(name);
     const content = renderPatch(name, { resolvePaths, nodeBin, repoRoot, workspaceRoot });
     const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-    const changed = current !== content;
+    const normalizeEol = (s) => (s === null ? null : s.replace(/\r\n/g, '\n'));
+    const changed = normalizeEol(current) !== normalizeEol(content);
     if (changed && !check) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, content, 'utf8');
