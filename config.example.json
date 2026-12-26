@@ -1,0 +1,104 @@
+{
+  "dsh": {
+    "baseUrl": "http://127.0.0.1:3080",
+    "provider": "openai",
+    "model": "deepseek-chat",
+    "reasoningEffort": "medium",
+    "authToken": "",
+    "fallbackChain": []
+  },
+  "snowluma": {
+    "wsUrl": "ws://127.0.0.1:3001",
+    "httpUrl": "http://127.0.0.1:3000",
+    "accessToken": "",
+    "followDiscoveredEndpoint": false,
+    "silenceWarnMs": 600000
+  },
+  "agentPreset": "qq-chat",
+  "workspaceTitle": "Peer Fleet",
+  "mode": "reserved2",
+  "ownerQQ": 0,
+  "allow": {
+    "private": [],
+    "groups": [],
+    "allowAllWhenEmpty": false
+  },
+  "deny": {
+    "private": [],
+    "groups": []
+  },
+  "ackMessage": "",
+  "sendDelayMs": 600,
+  "consolePort": 3200,
+  "consoleToken": "",
+  "slang": {
+    "autoResearch": false,
+    "injectMax": 8
+  },
+  "socialV2": {
+    "enabled": true,
+    "agentPreset": "qq-chat-v2",
+    "voice": {
+      "enabled": false
+    },
+    "peer": {
+      "enabled": false,
+      "selfId": "bot1",
+      "selfName": "Bot-Alpha",
+      "peerId": "bot2",
+      "peerName": "Bot-Beta",
+      "peerQQ": 0,
+      "coordinatorUrl": "http://127.0.0.1:3200",
+      "peerApiUrl": "http://127.0.0.1:3201",
+      "secret": "",
+      "maxBotRepliesPerHumanTurn": 4,
+      "banterCooldownMs": 1800000,
+      "disableReplyCheck": true
+    },
+    "tools": {
+      "sendVoice": false,
+      "listenAudio": false,
+      "legacyCompat": false,
+      "searchHistory": true
+    },
+    "wake": {
+      "preSleepWaitEnabled": false,
+      "preSleepWaitMs": 60000,
+      "batchWindowMs": 3500,
+      "stallCancelMs": 180000
+    },
+    "context": {
+      "wakeRecentLimit": 4,
+      "wakeContinuousRecentLimit": 1
+    }
+  },
+  "memoryV2": {
+    "dir": "",
+    "active": {
+      "enabled": false,
+      "apiUrl": "http://127.0.0.1:11434/v1/chat/completions",
+      "apiKey": "",
+      "allowRemote": false,
+      "models": ["deepseek-chat"],
+      "selfPronoun": "I",
+      "ownerCallName": "Owner"
+    },
+    "rollover": {
+      "enabled": false,
+      "softTurns": 60,
+      "softInputTokens": 120000,
+      "hardInputTokens": 220000,
+      "idleMs": 2700000,
+      "preferOffPeak": true
+    },
+    "diary": {
+      "enabled": false,
+      "apiUrl": "http://127.0.0.1:11434/v1/chat/completions",
+      "apiKey": "",
+      "allowRemote": false,
+      "models": ["deepseek-chat"],
+      "dailyHour": 4,
+      "windowHours": 2
+    }
+  }
+}

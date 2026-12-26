@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.npm-cache/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Runtime state, personal configs, and secrets (never publish)
+state/
+bots/*/state/
+config.json
+bots/*/config.json
+bots/*/start-*.cmd
+*.log
+*.bak
+*.bak-*
+*.patched-*
+*.lnk
+
+# Personal memory, diaries, ledgers, audio, backups
+memory/
+bm-data*/
+audio/
+backups/
+logs/
+colab/
+docs/audits/
+scripts/privacy-rules.json
+
+# Environment and OS metadata
+.env
+.env.*
+.DS_Store
+Thumbs.db

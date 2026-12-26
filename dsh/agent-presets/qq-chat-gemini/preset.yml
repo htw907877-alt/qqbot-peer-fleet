@@ -1,0 +1,3 @@
+name: Bot-Beta 聊天角色（Bot 2 二代仿真）
+description: Bot 2 专用二代仿真预设：绑定独立 snowluma-gemini 与 Basic Memory 隔离库，禁用手机与本机执行工具。
+order: 12

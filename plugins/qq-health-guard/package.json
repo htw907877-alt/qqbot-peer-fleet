@@ -1,0 +1,12 @@
+{
+  "name": "qq-health-guard",
+  "version": "1.0.1",
+  "description": "Detect QQ bot 'turn silent failure' (assemble-stage errors) and raise a loud log alert. Direct product of the 2026-10-17 incident.",
+  "type": "module",
+  "main": "index.mjs",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

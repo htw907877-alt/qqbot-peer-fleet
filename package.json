@@ -1,0 +1,54 @@
+{
+  "name": "peer-fleet",
+  "version": "0.1.0",
+  "description": "Slim open-source dual-bot social & active-memory shell for OneBot v11 (NapCat / Lagrange / LLOneBot / SnowLuma) + DSH",
+  "type": "module",
+  "license": "MIT",
+  "author": "peer-fleet contributors",
+  "keywords": [
+    "qq",
+    "onebot",
+    "onebot-v11",
+    "chatbot",
+    "multi-agent",
+    "deepseek-harness",
+    "mcp"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/bridge.js",
+    "start:bot2": "node src/bridge.js --config bots/bot2/config.json --state-dir bots/bot2/state",
+    "start:fleet": "node src/fleet-console.js",
+    "init": "node scripts/init-wizard.mjs",
+    "up": "node scripts/fleet-up.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "token": "node scripts/copy-token.mjs",
+    "setup:dsh": "node scripts/setup-dsh.mjs",
+    "build:presets": "node scripts/build-agent-preset-patches.mjs",
+    "check:presets": "node scripts/build-agent-preset-patches.mjs --check",
+    "privacy-scan": "node scripts/privacy-scan.mjs",
+    "sync:snowluma": "node scripts/sync-snowluma-config.mjs",
+    "demo:local": "node scripts/demo-local.mjs",
+    "test:setup": "node --test scripts/test-setup-dsh.mjs",
+    "test:onboarding": "node --test scripts/test-cli-onboarding.mjs",
+    "test:privacy": "node --test scripts/test-privacy-scan.mjs",
+    "test:smoke": "node --test scripts/test-smoke-e2e.mjs",
+    "test:onebot": "node --test scripts/test-onebot-client.mjs",
+    "test:memory": "node --test scripts/test-memory-v2.mjs scripts/test-active-memory.mjs scripts/test-offline-diary.mjs scripts/test-memosync.mjs scripts/test-basic-memory-slim.mjs",
+    "test:core": "node --test scripts/test-setup-dsh.mjs scripts/test-cli-onboarding.mjs scripts/test-privacy-scan.mjs scripts/test-onebot-client.mjs scripts/test-peer-coordination.mjs scripts/test-session-rollover.mjs scripts/test-cron-scheduler.mjs scripts/test-history-search.mjs scripts/test-vision-worker.mjs scripts/test-social-v2-integrity.mjs scripts/test-fleet-console.mjs scripts/test-memory-v2.mjs scripts/test-active-memory.mjs scripts/test-offline-diary.mjs scripts/test-memosync.mjs scripts/test-basic-memory-slim.mjs scripts/test-audit-security-mcp.mjs scripts/test-core-p1.mjs scripts/test-preset-prompt.mjs scripts/test-qq-model-view.mjs scripts/test-qq-preset-contract.mjs scripts/test-shared-session.mjs scripts/test-stall-guard.mjs scripts/test-token-usage.mjs scripts/test-mcp-slimming.mjs scripts/test-web-search-parser.mjs src/core/session-router.test.mjs src/core/text-tool-recovery.test.mjs && node scripts/test-sleep-timer.mjs && node scripts/test-agent-preset-patches.mjs && node scripts/test-stickers.mjs && node scripts/test-audit-bridge.mjs",
+    "test": "npm run check:presets && npm run test:core"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-host-apiproxy": "0.1.1-rc.2",
+    "@deepseek-ai/schemastery": "^3.18.1",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "jpeg-js": "^0.4.4",
+    "js-yaml": "^4.3.2",
+    "omggif": "^1.0.10",
+    "pngjs": "^7.0.0",
+    "ws": "^8.22.0",
+    "zod": "^4.4.3"
+  }
+}

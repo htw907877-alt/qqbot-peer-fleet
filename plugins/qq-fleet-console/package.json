@@ -1,0 +1,12 @@
+{
+  "name": "qq-fleet-console",
+  "version": "1.0.0",
+  "description": "Host the unified QQ dual-bot fleet console (http://127.0.0.1:3202/) inside DSH.",
+  "type": "module",
+  "main": "index.mjs",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

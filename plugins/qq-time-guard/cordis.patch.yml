@@ -1,0 +1,17 @@
+# qq-time-guard bundle patch
+#
+# 本文件是 qq-time-guard 的 `dsh.bundle.patch` 层：一行 insert 即挂载 Host 半身。
+# 与 qq-agent-presets / dsh-context 同一机制（纯 Host 插件，无浏览器半身）。
+#
+# 作用：在 system-prompt/assemble 这个 **waterfall** 钩子上观察灵枢注入的上下文块，
+# 统计其中的【当前时间】数量。当前阶段（0.1.0-probe）**只记录、不修改**。
+#
+# 为什么需要它：模型在 QQ 里报错时间。根因是同一份上下文里有多个互相矛盾的
+# 【当前时间】（桥接当轮注入的是对的，但灵枢把历史消息/记忆节点重放进上下文，
+# 那些文本开头带着旧时间戳）。实测单条消息最多含 5 个，295 条含 ≥2 个。
+#
+# 卸载：从 profile/package.json 的 dsh.profile.bundles 里删掉 "qq-time-guard" 即可
+#      （并删 profile/node_modules/qq-time-guard 目录）。
+- insert:
+    - id: qq-time-guard
+      name: 'qq-time-guard'

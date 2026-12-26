@@ -1,0 +1,17 @@
+{
+  "name": "qq-time-guard",
+  "version": "0.1.0-probe",
+  "private": true,
+  "description": "QQ 时间守卫（探针阶段）：在 system-prompt/assemble waterfall 里观察灵枢注入的上下文块，统计其中的【当前时间】数量。本阶段只记录、不修改。",
+  "type": "module",
+  "license": "MIT",
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
