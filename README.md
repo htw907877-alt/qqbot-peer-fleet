@@ -1,8 +1,123 @@
+<div align="center">
+
 # qqbot-peer-fleet
 
-**极简开源双 Bot 社交与主动记忆外壳** —— 面向标准 **OneBot v11**（兼容 **NapCat / Lagrange / LLOneBot / SnowLuma**）与 DeepSeek Harness（DSH）的群聊双 Agent 协同框架。
+**让两个 AI 像群友一样在 QQ 群里协同接话、互不抢麦、记人不被改名骗。**
 
-> **开源声明（仅代码空壳，零个人数据）**：本仓库仅包含双 Bot 桥接、群聊协同、主动记忆、离线日记、热换新与控制台的**纯代码外壳**与通用示例模板。不包含任何个人记忆库、夜间日记内容、Token 账单记录、私有角色卡、真实 QQ/群号、语音/TTS 语料或手机 ADB 控制脚本。所有白名单默认 `fail-closed`（空列表不放行）。
+面向标准 **OneBot v11**（NapCat / Lagrange / LLOneBot / SnowLuma）与 **DeepSeek Harness (DSH)** 的开源双 Bot 社交与主动记忆框架
+
+简体中文 | [English](./README.en.md)
+
+[![CI](https://github.com/htw907877-alt/qqbot-peer-fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/htw907877-alt/qqbot-peer-fleet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Node.js >= 22.13](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Protocol OneBot v11](https://img.shields.io/badge/Protocol-OneBot%20v11-5fa8ff)](#真实部署指南4-步极简版)
+
+[界面预览](#界面预览) · [协同分镜](#双-bot-群聊协同怎么运转) · [对比优势](#和普通单轮-qq-bot-有什么区别) · [30 秒免登录试玩](#30-秒零风险本地沙箱体验) · [真实部署](#真实部署指南4-步极简版) · [架构细节](#架构概览)
+
+</div>
+
+---
+
+## 界面预览
+
+以下截图均采自本仓库自带的隔离模拟沙箱（仅使用占位 ID `100000001` / `100000002` 与合成演示数据，零真实账号与隐私信息）：
+
+**Fleet Console 双 Bot 总控制台（`:3202`）—— 运行状态、模型热切、降级链与双层主动记忆预览**
+
+![Fleet Console 双 Bot 总控制台](./docs/assets/fleet-console.png)
+
+**单 Bot 控制台（`:3200` / `:3201`，深色模式）—— 实时连接健康、运行模式切换与人格配置**
+
+![单 Bot 控制台（深色模式）](./docs/assets/bot-console.png)
+
+---
+
+## 双 Bot 群聊协同怎么运转
+
+以演示群 `group:200000001`（`Bot-Alpha` + `Bot-Beta`）为例，一次完整的多智能体群聊协作流程如下：
+
+1. **泛问抽签不抢麦**：`成员A` 在群里发问「今晚部署完双 Bot 怎么验证协同？」（未 `@` 任何人），两台 Bot 同时收到事件，先向共享裁判（`coordinatorUrl`）发起抽签，由 `Bot-Alpha` 拿到先手。
+2. **先手回复并交棒**：`Bot-Alpha` 结合当前未读水位线分条回应核心验证步骤；发完后主动通知对端控制台（`peerApiUrl`）交棒。
+3. **后手带上下文增量补充**：`Bot-Beta` 在先手完结后才被唤醒，读取包含 Alpha 刚发消息在内的最新上下文，只补充「互聊熔断与冷却」细节，避免复读撞车。
+4. **单点 `@` 优先直达**：管理员 `@Bot-Alpha` 追问时跳过抽签，直接由被点名的 Bot 响应。
+5. **互聊熔断防死循环**：两位 Bot 连续互相接话达到上限后自动熔断，进入 30 分钟空闲冷却期（准点闹钟任务不受冷却影响）。
+6. **后台防冒充提纯与无痛换新**：收发事件同步写入 `raw-events.jsonl` 并强绑真实 `userId` / `isOwner` / `isPeerBot`，后台增量提纯更新三件套记忆；长会话空闲期先排干提纯、确认近况卡非空，再执行非破坏性热换新。
+
+---
+
+## 和普通单轮 QQ Bot 有什么区别
+
+| 维度 | 普通单轮 LLM QQ Bot | `qqbot-peer-fleet` |
+| --- | --- | --- |
+| **多 Bot 同群协作** | 各自为战，要么同时抢话刷屏，要么互聊陷入无限复读 | 共享裁判抽签 + 单点 `@` 优先 + 后手等待交棒 + 互聊熔断（30 分钟冷却） |
+| **群聊节奏与潜水** | 几乎每条消息都机械触发回复，Token 消耗快、像客服脚本 | 二代拟人状态机（Social-v2）：未读水位线、入站合批、自主潜水/接话、引用归属与分条节奏 |
+| **长期记忆与防冒充** | 只存聊天昵称文本，群友改名成管理员即可套话或污染记忆 | 源头强绑真实 `userId` / `isOwner` / `isPeerBot` + 6 道确定性代码闸门维护三件套记忆 |
+| **长会话成本与上下文** | 上下文越滚越贵，手动清空对话又丢失近期约定与待办 | 空闲期先排干提纯并校验近况卡非空，再执行软换新，保留待办、闹钟与线索 |
+| **运维与模型热切** | 换模型、调思考强度通常要改配置并重启进程，掉线断流 | Fleet Console（`:3202`）一键在线热切模型与降级链、回滚记忆快照、管理周期日程 |
+| **上手试玩门槛** | 必须先登录小号、配好协议端与大模型 Key 才能看到界面 | 内置 `npm run demo:local`，30 秒免 QQ / 免 DSH 拉起完整 3 控制台本地沙箱 |
+
+---
+
+## 30 秒零风险本地沙箱体验
+
+无需登录 QQ、无需安装 DSH、也不触碰既有端口（默认 `3200` / `3201` / `3202`，如被占用会自动顺延到空闲端口）：
+
+```bash
+git clone https://github.com/htw907877-alt/qqbot-peer-fleet.git
+cd qqbot-peer-fleet
+npm install
+npm run demo:local
+```
+
+启动后终端会打印 3 个仅监听 `127.0.0.1` 的控制台网址与临时随机令牌。按 `Ctrl+C` 一键停止并自动清理全部临时目录。
+
+---
+
+## 真实部署指南（4 步极简版）
+
+前提条件：
+- Node.js `>= 22.13`
+- 已登录测试小号并开启 HTTP + 正向 WS 的 OneBot v11 协议端（NapCat / Lagrange / LLOneBot / SnowLuma）；双 Bot 请分配独立端口（如 Bot 1：`3000`/`3001`，Bot 2：`3002`/`3003`）
+- 已运行的 DeepSeek Harness（DSH）
+
+```bash
+npm install        # 1. 安装依赖
+npm run init       # 2. 问答式生成配置（支持 OneBot 自定义地址/令牌、自动探测 DSH 与 SnowLuma）
+npm run setup:dsh  # 3. 挂载 DSH 预设与插件（自动备份，支持 --restore 一键还原）
+npm run up         # 4. 单终端一键拉起 Bot 1 + Bot 2 + 总控台（Ctrl+C 优雅停止全部）
+```
+
+常用运维命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run doctor` | 1 秒只读体检 6 层状态（Node / 配置对称性 / 端口冲突 / OneBot / DSH / Utility LLM） |
+| `npm run token` | 一键复制总控制台令牌到剪贴板（加 `-- --bot1` 或 `-- --bot2` 复制单 Bot 令牌） |
+| `npm run sync:snowluma` | SnowLuma 用户重新同步端口与令牌（自动拦截双号撞端口） |
+| `npm run setup:dsh -- --restore` | 一键还原 `setup:dsh` 修改前的 `~/.dsh/profiles/<profile>` |
+
+<details>
+<summary>进阶：手工配置字段参考</summary>
+
+`config.json` 与 `bots/bot2/config.json` 均已被 `.gitignore` 忽略，不会入库。也可手动复制 `config.example.json` / `bots/bot2/config.example.json` 编辑：
+
+| 字段 | 说明 |
+| --- | --- |
+| `ownerQQ` | 管理员 QQ 号（私聊读文件、特权操作均严格校验此值） |
+| `allow.private` / `allow.groups` | 允许响应的私聊与群号白名单；保持 `allowAllWhenEmpty: false`（默认 fail-closed） |
+| `socialV2.wake.preSleepWaitEnabled` | 默认 `false`；仅在需要强制沉睡前观察窗口时改为 `true` |
+| `socialV2.peer.coordinatorUrl` | 双 Bot 共享抽签裁判地址；**两份配置必须指向同一台**（通常都填 `http://127.0.0.1:3200`） |
+| `socialV2.peer.peerApiUrl` | 对方 Bot 的控制台地址（Bot 1 填 `:3201`，Bot 2 填 `:3200`） |
+| `socialV2.peer.secret` | 两份配置必须填写相同的随机共享密钥 |
+| `memoryV2.active` | 主动记忆提纯端点配置（默认回环 `127.0.0.1:11434`；远程 HTTPS 需设 `"allowRemote": true` 并填 `apiKey`） |
+| `memoryV2.diary` | 离线夜间小记配置（与 `memoryV2.active` 同构，默认关闭） |
+
+如需分别在不同终端单独启动：`npm start`（Bot 1 `:3200`）、`npm run start:bot2`（Bot 2 `:3201`）、`npm run start:fleet`（总控台 `:3202`）。
+
+</details>
+
+---
 
 ## 架构概览
 
@@ -17,7 +132,7 @@ flowchart LR
 
   QQ <-->|"HTTP / WS (独立端口)"| B1
   QQ <-->|"HTTP / WS (独立端口)"| B2
-  B1 <-->|"互信抽签 & 事件<br/>(coordinatorUrl / peerApiUrl)"| B2
+  B1 <-->|"互信抽签 & 交棒<br/>(coordinatorUrl / peerApiUrl)"| B2
   B1 <--> DSH
   B2 <--> DSH
   B1 --> MEM
@@ -26,96 +141,58 @@ flowchart LR
   FC --> B2
 ```
 
-## 核心特性
+### 核心模块与实现亮点
 
-- **通用 OneBot v11 接入（`src/onebot-client.js`）**：纯 `ws` 实现的轻量正向 WebSocket 客户端，无专有 SDK 绑定，兼容 NapCat / Lagrange / LLOneBot / SnowLuma。
-- **双 Bot 同群协同（`src/peer-coordination.js`）**：单点 `@` 优先、泛问经共享裁判抽签决定先后手、后手等待先手完结再带新上下文回复、互聊次数熔断 + 30 分钟空闲冷却、准点闹钟豁免。
-- **二代拟人社交状态机（`src/social-v2.js`）**：未读水位线（`readThroughSeq`）、入站合批窗口、自主决定潜水/接话、引用归属识别、拟人分条节奏与体面收尾。
+- **通用 OneBot v11 客户端（`src/onebot-client.js`）**：纯 `ws` 实现的轻量正向 WebSocket 客户端，零专有 SDK 绑定。
+- **双 Bot 同群协同（`src/peer-coordination.js`）**：单点 `@` 优先、共享裁判抽签、先后手交棒、互聊熔断 + 30 分钟空闲冷却、准点闹钟豁免。
+- **二代拟人社交状态机（`src/social-v2.js`）**：未读水位线（`readThroughSeq`）、入站合批、自主潜水/接话、引用归属识别与拟人分条节奏。
 - **双层主动记忆 v2（`src/active-memory.js` + `plugins/dsh-memosync/`）**：
-  - 源头 `raw-events.jsonl` 强绑真实 `userId` / `isOwner` / `isSelf` / `isPeerBot`，阻断群聊改昵称冒充主人；
-  - 后台增量读取（`mtime + size + ino + 字节偏移` 尾部缓存），经 6 道确定性代码闸门维护 `facts.md`、`ephemeral.json`、`continuity-card.md`；
-  - 支持 `kw:` 口语同义别名检索（元数据参与索引、渲染时剥离零额外 Token）。
-- **离线夜间日记（`src/core/offline-diary.js`）**：空闲时段生成第一人称主观小记，独立于主记忆三件套（支持本机回环 Ollama 或标准 OpenAI 兼容 HTTPS API）。
-- **空闲期热换新（`src/core/session-rollover.js`）**：先排干提纯并确认近况卡非空，再执行非破坏性软换新，保留闹钟/待办/线索。
-- **分级盒式滤波视觉读图（`src/vision-image.js` + `src/core/media-reader.js`）**：Worker 隔离解码，限制像素/RGBA 预算，SSRF + Fake-IP DoH 防护。
-- **频道隔离历史搜索（`qq_search_history`）** + **Web 控制台（`:3200` / `:3201`）与 Fleet Console 总控台（`:3202`）** + **Token 峰谷账本**（代码框架，默认零数据）。
+  - `raw-events.jsonl` 源头绑定真实 `userId` / `isOwner` / `isSelf` / `isPeerBot`，防止改群昵称冒充；
+  - 字节偏移增量尾读（`mtime + size + ino`）+ 6 道确定性代码闸门维护 `facts.md`、`ephemeral.json`、`continuity-card.md`；
+  - 支持 `kw:` 口语同义别名检索（索引阶段生效、注入时剥离零额外 Token）。
+- **离线夜间日记（`src/core/offline-diary.js`）与空闲期热换新（`src/core/session-rollover.js`）**：主观小记独立于主记忆三件套；换新前先排干提纯并确认近况卡非空。
+- **安全边界与视觉读图（`src/vision-image.js` + `src/safe-fetch.js`）**：Worker 隔离盒式滤波解码、像素/RGBA 预算、DNS 与逐跳重定向 SSRF 防护、本地控制台 `Host` / `Origin` / `timingSafeEqual` 校验；远程 Utility LLM 亦受私有 IP 与重定向阻断保护。
+- **频道隔离历史检索（`qq_search_history`）+ Token 峰谷账本**：按单一会话精确过滤，账本默认零内置数据。
 
-## 5 分钟零风险本地沙箱体验
-
-无需登录 QQ、无需配置 DSH，也不触碰既有端口（默认占用 `3200` / `3201` / `3202`，如被占用会自动顺延到空闲端口）：
-
-```bash
-npm install
-npm run demo:local
-```
-
-启动后终端会打印 3 个本机控制台网址及其临时随机令牌（按 `Ctrl+C` 一键停止并自动清理临时目录）。
-
-## 真实接入指南（4 步极简版）
-
-前提：Node.js `>= 22.13`、已登录测试小号并开启 HTTP + 正向 WS 的 OneBot v11 协议端（NapCat / Lagrange / LLOneBot / SnowLuma）、已运行的 DeepSeek Harness（DSH）。双 Bot 账号请使用不同端口（如 Bot 1：`3000`/`3001`，Bot 2：`3002`/`3003`）。
-
-```bash
-npm install        # 1. 安装依赖
-npm run init       # 2. 问答式生成 config.json（自动探测 DSH 模型与 SnowLuma，自动生成共享密钥）
-npm run setup:dsh  # 3. 挂载 DSH 预设与插件（自动备份，支持 --restore 一键还原）
-npm run up         # 4. 单终端一键拉起 Bot 1 + Bot 2 + 总控台（Ctrl+C 全部停止）
-```
-
-常用配套命令：
-
-| 命令 | 作用 |
-| --- | --- |
-| `npm run doctor` | 1 秒体检 6 层状态（Node / 配置对称性 / 端口冲突 / OneBot 探活 / DSH / 模型与 Utility LLM） |
-| `npm run token` | 一键复制总控制台令牌到剪贴板（加 `-- --bot1` 或 `-- --bot2` 复制单 Bot 令牌） |
-| `npm run sync:snowluma` | SnowLuma 用户重新同步端口与令牌（自动拦截双号撞端口） |
-| `npm run setup:dsh -- --restore` | 一键还原 `setup:dsh` 修改前的 `~/.dsh/profiles/<profile>` |
-
-<details>
-<summary>进阶：手工配置字段参考</summary>
-
-`config.json` 与 `bots/bot2/config.json` 均已被 `.gitignore` 忽略，不会入库。也可手动复制 `config.example.json` / `bots/bot2/config.example.json` 编辑：
-
-| 字段 | 说明 |
-| --- | --- |
-| `ownerQQ` | 管理员 QQ 号（私聊读文件、特权操作均严格校验此值） |
-| `allow.private` / `allow.groups` | 允许响应的私聊与群号白名单；保持 `allowAllWhenEmpty: false`（默认 fail-closed） |
-| `socialV2.wake.preSleepWaitEnabled` | 默认 `false`；仅在你想强制沉睡前观察窗口时改为 `true` |
-| `socialV2.peer.coordinatorUrl` | 双 Bot 共享抽签裁判地址；**两份配置必须指向同一台**（通常都填 `http://127.0.0.1:3200`） |
-| `socialV2.peer.peerApiUrl` | 对方 Bot 的控制台地址（Bot 1 填 `:3201`，Bot 2 填 `:3200`） |
-| `socialV2.peer.secret` | 两份配置必须填写相同的随机共享密钥 |
-| `memoryV2.active` | 主动记忆提纯模型配置（本机回环直连；公网 HTTPS 需设 `"allowRemote": true` 并填 `apiKey`） |
-| `memoryV2.diary` | 离线夜间小记配置（与 `memoryV2.active` 同构，默认关闭） |
-
-如需分别在不同终端单独启动：`npm start`（Bot 1 `:3200`）、`npm run start:bot2`（Bot 2 `:3201`）、`npm run start:fleet`（总控台 `:3202`）。
-
-</details>
+---
 
 ## 测试与隐私闸门
 
+GitHub Actions 在 `ubuntu-latest`、`windows-latest` 与 `macos-latest` 三平台自动执行验证。本地也可按需运行：
+
 | 命令 | 作用 |
 | --- | --- |
-| `npm test` | 校验预设补丁 + 运行核心单元测试与睡眠定时器回归 |
+| `npm test` | 校验预设补丁 + 运行全量核心单元测试与回归脚本 |
 | `npm run test:smoke` | 隔离临时端口拉起双真实 `bridge.js` + 协同接口 + Fleet Console 端到端冒烟 |
-| `npm run test:privacy` | 验证隐私扫描对仓库 0 命中且能拦截真实泄漏样本 |
+| `npm run test:privacy` | 验证隐私扫描对仓库 0 命中且能拦截合成泄漏样本 |
 | `npm run test:setup` | 在临时 `DSH_HOME` 验证 `setup-dsh.mjs` 安装与幂等性 |
 | `npm run privacy-scan` | 扫描当前工作树中的 QQ 号、本机路径、密钥与禁用文件 |
 | `node scripts/test-token-economy.mjs` | 运行水位线、唤醒快照与防重发回归（46 项） |
 
+---
+
 ## 常见排障
 
-- **控制台返回 `401`**：检查浏览器弹窗输入的令牌是否与对应 `state/*-token` 文件完全一致（不要带多余空格）。
-- **双 Bot 启动报 `EADDRINUSE`**：OneBot 协议端中两个账号不能共用 `3000`/`3001`，请为 Bot 2 改用 `3002`/`3003` 等独立端口后重新同步。
-- **SnowLuma 刷新不到 QQ 主进程**：部分旧版内置 `node.exe`（如 `v22.13.0`）可能枚举不到 QQ 进程，改用系统安装的 Node v24 运行 `./index.mjs` 即可。
-- **Bot 已读消息但不太爱接话**：确认 Web 控制台里是否已选择角色卡（如 `bot-alpha` / `bot-beta`）；未选角色且思考强度为 `high` 时模型会倾向克制潜水，可切换到 `low` 档并启用示例角色卡。
-- **主动记忆/日记调用公网 API 被拒**：出于安全默认仅允许本机回环地址，连接公网 HTTPS OpenAI 兼容端点时必须显式设置 `"allowRemote": true` 与 `apiKey`。
+- **控制台返回 `401`**：检查粘贴的令牌是否与对应 `state/*-token` 文件完全一致（不要带多余空格），或直接运行 `npm run token`。
+- **双 Bot 启动报 `EADDRINUSE`**：两个账号不能共用同一组 OneBot 端口（如 `3000`/`3001`），请为 Bot 2 改用 `3002`/`3003` 后重新同步。
+- **SnowLuma 刷新不到 QQ 主进程**：部分旧版内置 `node.exe`（如 `v22.13.0`）可能枚举不到 QQ 进程，改用系统 Node v24 运行 `./index.mjs` 即可。
+- **Bot 已读消息但很少接话**：确认控制台里已启用示例角色卡（`bot-alpha` / `bot-beta`）；思考强度为 `high` 时模型倾向克制潜水，可切换到 `low` 或 `medium`。
+- **主动记忆/日记调用公网 API 被拒**：出于安全默认仅允许本机回环地址，连接远程 HTTPS OpenAI 兼容端点时必须显式设置 `"allowRemote": true` 与 `apiKey`。
 
-## 精简边界（相对私有全量版移除项）
+---
 
-- 移除全部语音/TTS/ASR/Colab 模块（`audio-ear` / `sensevoice` / `voice-tts` / `voice-core` / `colab` / `audio`）；
-- 移除全部手机 ADB 控制模块（`mcp_phone.py`）；
-- 移除全部私有记忆数据、日记正文、账本数据、私有渠道名与私人角色卡。
+<details>
+<summary>开源边界说明（仅代码空壳与精简清单）</summary>
+
+本仓库仅包含双 Bot 桥接、群聊协同、主动记忆、离线日记、热换新与控制台的**纯代码外壳**、通用示例角色卡与默认 `fail-closed` 配置模板。不包含任何个人记忆库、夜间日记正文、Token 账单记录、私有角色卡、真实 QQ/群号、私有代理渠道名、语音/TTS 语料或手机控制脚本。
+
+相对私有实验全量版已移除：
+- 全部语音 / TTS / ASR / Colab 模块；
+- 全部手机 ADB 控制脚本；
+- 全部个人记忆、日记、账本数据与私人角色设定。
+
+</details>
 
 ## License
 
-MIT
+[MIT](./LICENSE)
