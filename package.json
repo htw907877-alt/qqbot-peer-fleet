@@ -1,11 +1,20 @@
 {
-  "name": "peer-fleet",
+  "name": "qqbot-peer-fleet",
   "version": "0.1.0",
   "description": "Slim open-source dual-bot social & active-memory shell for OneBot v11 (NapCat / Lagrange / LLOneBot / SnowLuma) + DSH",
+  "homepage": "https://github.com/htw907877-alt/qqbot-peer-fleet",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/htw907877-alt/qqbot-peer-fleet.git"
+  },
+  "bugs": {
+    "url": "https://github.com/htw907877-alt/qqbot-peer-fleet/issues"
+  },
   "type": "module",
   "license": "MIT",
-  "author": "peer-fleet contributors",
+  "author": "qqbot-peer-fleet contributors",
   "keywords": [
+    "qqbot",
     "qq",
     "onebot",
     "onebot-v11",

@@ -1,4 +1,4 @@
-# peer-fleet
+# qqbot-peer-fleet
 
 **极简开源双 Bot 社交与主动记忆外壳** —— 面向标准 **OneBot v11**（兼容 **NapCat / Lagrange / LLOneBot / SnowLuma**）与 DeepSeek Harness（DSH）的群聊双 Agent 协同框架。
 
@@ -9,8 +9,8 @@
 ```mermaid
 flowchart LR
   QQ["QQ / OneBot v11 协议端<br/>(NapCat / Lagrange / LLOneBot / SnowLuma)"]
-  B1["peer-fleet Bot 1<br/>Web Console :3200"]
-  B2["peer-fleet Bot 2<br/>Web Console :3201"]
+  B1["qqbot-peer-fleet Bot 1<br/>Web Console :3200"]
+  B2["qqbot-peer-fleet Bot 2<br/>Web Console :3201"]
   FC["Fleet Console 总控制台<br/>:3202"]
   DSH["DeepSeek Harness (DSH)<br/>受限预设 + MCP 工具"]
   MEM["独立记忆目录<br/>bm-data-peer-bot1 / bot2"]

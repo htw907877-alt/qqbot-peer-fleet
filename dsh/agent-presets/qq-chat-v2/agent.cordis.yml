@@ -41,7 +41,7 @@
     injectRecent: false
     inboxDir: 'qq-inbox'
     root: 'bm-data-peer-bot1'
-    cwdPattern: '(?:peer-fleet|qq-bridge)[\\/]state[\\/]agents'
+    cwdPattern: '(?:qqbot-peer-fleet|peer-fleet|qq-bridge)[\\/]state[\\/]agents'
     maxUserChars: 16000
     minChars: 4
     longTermNotes: 'qq-bond,qq-diary'

@@ -34,7 +34,7 @@
 3. **只读联网安全抓取**：内置 `tool-web` 已关闭，统一走 `src/mcp-web-search-safe.js` 与 `src/safe-fetch.js`（仅 http/https、禁止 localhost/私有 IP/链路本地/CGNAT/凭据 URL、DNS 全解析校验、Fake-IP DoH、逐跳重定向校验与响应体限量）。
 4. **发送强制白名单**：所有发送类工具的目标必须命中 `allow.groups` / `allow.private`；列表为空时默认拒绝全部（除非显式设置 `allow.allowAllWhenEmpty: true`）。
 5. **敏感输出拦截**：回复文本若命中本机路径或凭据特征会被整条拦截不发送。
-6. **跨会话记忆隔离（C1）**：`plugins/dsh-memosync/index.mjs` 按会话 `cwd` 隔离 `peer-fleet/state/agents`、`peer-fleet/bots/*/state/agents` 与桌面根会话，防止桌面记忆注入 QQ 群聊。
+6. **跨会话记忆隔离（C1）**：`plugins/dsh-memosync/index.mjs` 按会话 `cwd` 隔离 `qqbot-peer-fleet/state/agents`、`peer-fleet/state/agents`、`bots/*/state/agents` 与桌面根会话，防止桌面记忆注入 QQ 群聊。
 7. **文件读取边界**：`qq_get_file_content` 仅允许 `ownerQQ` 私聊发来的文本文件，群聊或他人一律拒绝。
 8. **双层记忆与 Utility LLM 安全**：`src/active-memory.js` 与 `src/core/offline-diary.js` 默认仅允许回环地址（如 `http://127.0.0.1:11434/v1/chat/completions`）；访问公网 HTTPS API 需显式设 `allowRemote: true`，并执行 `isPrivateIp`、DNS 解析与 `redirect: 'error'` 校验。
 
@@ -43,7 +43,7 @@
 | 层 | 权威源 | 生效方式 |
 | --- | --- | --- |
 | **仿真提示词** | `dsh/agent-presets/<preset>/agent.cordis.yml` | 修改后运行 `npm run build:presets` 并同步部署副本（控制台保存/还原已自动通过 `src/preset-patch-sync.js` 重建并解析占位符写入部署目录），重启 DSH 生效 |
-| **人格提示词** | `peer-fleet/roles/<角色名>.md` | 桥接每轮消息前注入，保存即生效（不要在人格卡里写工具协议） |
+| **人格提示词** | `roles/<角色名>.md` | 桥接每轮消息前注入，保存即生效（不要在人格卡里写工具协议） |
 
 - 仓库内的 `plugins/qq-agent-presets/presets/*.patch.yml` 保持可移植占位符（`__NODE_BIN__` / `__REPO_ROOT__` / `__WORKSPACE_ROOT__`），禁止提交带本机路径的生成物。
 - 提示词修改端点严格拒绝携带 `x-agent-token` 的会话级调用。

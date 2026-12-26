@@ -1,4 +1,4 @@
-# peer-fleet
+# qqbot-peer-fleet
 
 A slim, open-source **dual-bot social & active-memory shell** built for standard **OneBot v11** (compatible with **NapCat / Lagrange / LLOneBot / SnowLuma**) and DeepSeek Harness (DSH).
 
@@ -9,8 +9,8 @@ A slim, open-source **dual-bot social & active-memory shell** built for standard
 ```mermaid
 flowchart LR
   QQ["QQ / OneBot v11 Client<br/>(NapCat / Lagrange / LLOneBot / SnowLuma)"]
-  B1["peer-fleet Bot 1<br/>Web Console :3200"]
-  B2["peer-fleet Bot 2<br/>Web Console :3201"]
+  B1["qqbot-peer-fleet Bot 1<br/>Web Console :3200"]
+  B2["qqbot-peer-fleet Bot 2<br/>Web Console :3201"]
   FC["Fleet Console<br/>:3202"]
   DSH["DeepSeek Harness (DSH)<br/>Restricted Presets + MCP"]
   MEM["Isolated Memory Dirs<br/>bm-data-peer-bot1 / bot2"]

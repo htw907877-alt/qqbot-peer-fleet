@@ -1,5 +1,5 @@
 /**
- * DSH Cordis plugin wrapper for peer-fleet's unified dual-bot Fleet Console.
+ * DSH Cordis plugin wrapper for qqbot-peer-fleet's unified dual-bot Fleet Console.
  * Fail-open: errors are logged to logs/qq-fleet-console.log and never crash DSH.
  */
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ function resolveDefaultWorkspace() {
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const candidate = path.resolve(here, '..', '..', '..');
-    if (fs.existsSync(path.join(candidate, 'peer-fleet')) || fs.existsSync(path.join(candidate, 'qq-bridge'))) {
+    if (fs.existsSync(path.join(candidate, 'qqbot-peer-fleet')) || fs.existsSync(path.join(candidate, 'peer-fleet')) || fs.existsSync(path.join(candidate, 'qq-bridge'))) {
       return candidate;
     }
   } catch {}
@@ -38,9 +38,11 @@ function resolveRepoRoot(workspaceRoot) {
     const candidate = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
     if (fs.existsSync(path.join(candidate, 'src', 'fleet-console.js'))) return candidate;
   } catch {}
-  const peerFleet = path.join(workspaceRoot, 'peer-fleet');
-  if (fs.existsSync(path.join(peerFleet, 'src', 'fleet-console.js'))) return peerFleet;
-  return path.join(workspaceRoot, 'qq-bridge');
+  for (const name of ['qqbot-peer-fleet', 'peer-fleet', 'qq-bridge']) {
+    const dir = path.join(workspaceRoot, name);
+    if (fs.existsSync(path.join(dir, 'src', 'fleet-console.js'))) return dir;
+  }
+  return path.join(workspaceRoot, 'qqbot-peer-fleet');
 }
 
 export function apply(ctx, config = {}) {

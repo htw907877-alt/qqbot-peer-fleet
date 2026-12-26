@@ -28,7 +28,7 @@ function resolveDefaultWorkspace() {
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const candidate = path.resolve(here, '..', '..', '..');
-    if (fs.existsSync(path.join(candidate, 'peer-fleet')) || fs.existsSync(path.join(candidate, 'qq-bridge'))) {
+    if (fs.existsSync(path.join(candidate, 'qqbot-peer-fleet')) || fs.existsSync(path.join(candidate, 'peer-fleet')) || fs.existsSync(path.join(candidate, 'qq-bridge'))) {
       return candidate;
     }
   } catch {}
@@ -36,9 +36,21 @@ function resolveDefaultWorkspace() {
 }
 
 const WS = resolveDefaultWorkspace();
+function resolveRepoRoot() {
+  try {
+    const candidate = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    if (fs.existsSync(path.join(candidate, 'src', 'bridge.js'))) return candidate;
+  } catch {}
+  for (const name of ['qqbot-peer-fleet', 'peer-fleet', 'qq-bridge']) {
+    const dir = path.join(WS, name);
+    if (fs.existsSync(dir)) return dir;
+  }
+  return path.join(WS, 'qqbot-peer-fleet');
+}
+const REPO_ROOT = resolveRepoRoot();
 const BRIDGE_LOGS = [
-  { label: 'bot1', path: path.join(WS, 'peer-fleet', 'state', 'bridge.log') },
-  { label: 'bot2', path: path.join(WS, 'peer-fleet', 'bots', 'bot2', 'state', 'bridge.log') },
+  { label: 'bot1', path: path.join(REPO_ROOT, 'state', 'bridge.log') },
+  { label: 'bot2', path: path.join(REPO_ROOT, 'bots', 'bot2', 'state', 'bridge.log') },
 ];
 const GUARD_LOG = path.join(WS, 'logs', 'qq-health-guard.log');
 const MAX_GUARD_LOG_BYTES = 2 * 1024 * 1024;

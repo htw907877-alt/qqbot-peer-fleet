@@ -48,7 +48,7 @@ const REPO_NAME = path.basename(REPO_ROOT);
 function isPeerFleetPackage(repoRoot) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-    return pkg?.name === 'peer-fleet' || pkg?.name === 'qq-bridge';
+    return pkg?.name === 'qqbot-peer-fleet' || pkg?.name === 'peer-fleet' || pkg?.name === 'qq-bridge';
   } catch {
     return false;
   }
@@ -68,8 +68,8 @@ export function resolveWorkspaceDir(env = process.env) {
     const repoRoot = path.resolve(here, '..', '..');
     const wsCandidate = path.resolve(repoRoot, '..');
     if (
-      (['peer-fleet', 'qq-bridge'].includes(path.basename(repoRoot).toLowerCase()) || isPeerFleetPackage(repoRoot))
-      && (fs.existsSync(path.join(wsCandidate, '.dsh')) || fs.existsSync(path.join(wsCandidate, path.basename(repoRoot))) || fs.existsSync(path.join(wsCandidate, 'peer-fleet')) || fs.existsSync(path.join(wsCandidate, 'qq-bridge')))
+      (['qqbot-peer-fleet', 'peer-fleet', 'qq-bridge'].includes(path.basename(repoRoot).toLowerCase()) || isPeerFleetPackage(repoRoot))
+      && (fs.existsSync(path.join(wsCandidate, '.dsh')) || fs.existsSync(path.join(wsCandidate, path.basename(repoRoot))) || fs.existsSync(path.join(wsCandidate, 'qqbot-peer-fleet')) || fs.existsSync(path.join(wsCandidate, 'peer-fleet')) || fs.existsSync(path.join(wsCandidate, 'qq-bridge')))
     ) {
       return wsCandidate;
     }
@@ -298,7 +298,7 @@ function isForeignSession(text, inboxDir) {
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-const QQ_REPO_NAMES = [...new Set(['peer-fleet', 'qq-bridge', REPO_NAME].filter(Boolean))];
+const QQ_REPO_NAMES = [...new Set(['qqbot-peer-fleet', 'peer-fleet', 'qq-bridge', REPO_NAME].filter(Boolean))];
 const QQ_REPO_PATTERN = `(?:${QQ_REPO_NAMES.map(escapeRegExp).join('|')})`;
 const QQ_CWD_MARK = new RegExp(`${QQ_REPO_PATTERN}[\\\\/]state[\\\\/]agents`, 'i');
 const ANY_QQ_CWD_MARK = new RegExp(`${QQ_REPO_PATTERN}[\\\\/](?:state|bots[\\\\/][^\\\\/]+[\\\\/]state)[\\\\/]agents`, 'i');
@@ -573,7 +573,7 @@ const SWEEP_INTERVAL_MS = 60 * 60 * 1000; // 1 小时节流（采集事件驱动
 
 function readLiveTokens() {
   const tokens = new Set();
-  const roots = [...new Set([REPO_ROOT, path.join(WS, 'peer-fleet'), path.join(WS, 'qq-bridge')])];
+  const roots = [...new Set([REPO_ROOT, path.join(WS, 'qqbot-peer-fleet'), path.join(WS, 'peer-fleet'), path.join(WS, 'qq-bridge')])];
   const candidates = [];
   for (const bridgeRoot of roots) {
     candidates.push(path.join(bridgeRoot, 'state', 'social-v2.json'));

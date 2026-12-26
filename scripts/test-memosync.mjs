@@ -522,6 +522,15 @@ test('C1 回归：桌面根 memosync 在 assemble 阶段绝不向 Bot 1 / Bot 2 
     await onAssemble(asmPf2, { agent: { session: { id: 'pf2', cwd: 'C:/path/to/workspace/peer-fleet/bots/bot2/state/agents' } } }, async () => asmPf2);
     assert.equal(asmPf2.contexts.length, 0, '桌面根 memosync 不得向 peer-fleet Bot 2 注入任何上下文');
 
+    // 2c) qqbot-peer-fleet Bot 1 / Bot 2 同样必须被阻断（改名兼容回归）
+    const asmQpf1 = { contexts: [] };
+    await onAssemble(asmQpf1, { agent: { session: { id: 'qpf1', cwd: 'C:/path/to/workspace/qqbot-peer-fleet/state/agents' } } }, async () => asmQpf1);
+    assert.equal(asmQpf1.contexts.length, 0, '桌面根 memosync 不得向 qqbot-peer-fleet Bot 1 注入任何上下文');
+
+    const asmQpf2 = { contexts: [] };
+    await onAssemble(asmQpf2, { agent: { session: { id: 'qpf2', cwd: 'C:/path/to/workspace/qqbot-peer-fleet/bots/bot2/state/agents' } } }, async () => asmQpf2);
+    assert.equal(asmQpf2.contexts.length, 0, '桌面根 memosync 不得向 qqbot-peer-fleet Bot 2 注入任何上下文');
+
     // 3) 桌面会话必须正常召回
     const asmDesk = { contexts: [] };
     await onAssemble(asmDesk, { agent: { session: { id: 'desk', cwd: '~/Desktop/work' } } }, async () => asmDesk);

@@ -39,7 +39,7 @@ function resolveDefaultWorkspace() {
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const candidate = path.resolve(here, '..', '..', '..');
-    if (fs.existsSync(path.join(candidate, 'peer-fleet')) || fs.existsSync(path.join(candidate, 'qq-bridge'))) {
+    if (fs.existsSync(path.join(candidate, 'qqbot-peer-fleet')) || fs.existsSync(path.join(candidate, 'peer-fleet')) || fs.existsSync(path.join(candidate, 'qq-bridge'))) {
       return candidate;
     }
   } catch {}

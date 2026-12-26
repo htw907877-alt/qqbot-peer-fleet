@@ -1,6 +1,6 @@
-# Contributing to peer-fleet
+# Contributing to qqbot-peer-fleet
 
-Thanks for contributing to **peer-fleet**. Please keep the repository clean, portable, and free of personal data.
+Thanks for contributing to **qqbot-peer-fleet**. Please keep the repository clean, portable, and free of personal data.
 
 ## Workflow
 
