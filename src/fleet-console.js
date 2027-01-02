@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
 import { discoverDshPort } from './dsh-port-discovery.js';
+import { resolveRuntimeEngine } from './runtime/dsh-adapter.js';
 import { atomicWriteJsonFile, readJsonSafe } from './core/file-store.js';
 import {
   SECURITY_HEADERS,
@@ -930,17 +931,19 @@ export function createFleetConsoleServer(options = {}) {
             .filter((e) => e && !/[\r\n\0]/.test(e) && e.length <= 200);
         }
 
-        const catalog = await buildCatalog();
-        const check = validateCatalogModelChoice(catalog, provider, model, effort, fallbackChain);
-        if (!check.ok) {
-          sendJson({ ok: false, error: check.error }, 400);
-          return;
-        }
-
         const cfg = readJsonSafe(bot.configFile, null);
         if (!cfg || typeof cfg !== 'object') {
           sendJson({ ok: false, error: `无法读取配置文件：${bot.configFile}` }, 500);
           return;
+        }
+        const targetEngine = resolveRuntimeEngine(cfg);
+        if (targetEngine !== 'direct') {
+          const catalog = await buildCatalog();
+          const check = validateCatalogModelChoice(catalog, provider, model, effort, fallbackChain);
+          if (!check.ok) {
+            sendJson({ ok: false, error: check.error }, 400);
+            return;
+          }
         }
         const nextDsh = {
           ...(cfg.dsh ?? {}),

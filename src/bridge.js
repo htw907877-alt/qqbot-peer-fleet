@@ -533,9 +533,8 @@ let modelCatalogInFlight = null;
 // 控制台改强度后递增它，让已在运行的会话在下一条消息重新 selectModel；
 // 放在模块级是为了不依赖 main() 内部声明的执行顺序（避免 TDZ）。
 let modelSelectionEpoch = 0;
-// DeepSeek provider 明确支持的取值（见 dsh-llm-deepseek：其它值会抛 UNSUPPORTED_REASONING_EFFORT）。
-// 'off' 虽然合法（关闭思考），但 QQ 聊天助手依赖思考，控制台不提供该档。
-const REASONING_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// DeepSeek provider 明确支持的取值；'off'/'none'/'minimal' 供 Direct 模式下非推理模型或关闭思考使用。
+const REASONING_EFFORT_OPTIONS = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const REASONING_EFFORT_DEFAULT = 'max';
 function normalizeReasoningEffort(value) {
   const v = String(value ?? '').trim().toLowerCase();
@@ -549,7 +548,7 @@ function normalizeReasoningEffort(value) {
 //
 // 为什么需要：不同 provider 的档位词汇并不相同。DeepSeek 系用 low/high/max，
 // Gemini4 系用 low/medium/high/xhigh，而 toggle-provider 用布尔语义的 'on'/'off'。
-const PROVIDER_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max', 'on', 'off'];
+const PROVIDER_EFFORT_OPTIONS = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'on'];
 function normalizeProviderEffort(value) {
   const v = String(value ?? '').trim().toLowerCase();
   if (!PROVIDER_EFFORT_OPTIONS.includes(v)) return null;
@@ -2111,6 +2110,7 @@ async function main() {
     || (/bots[/\\](?:bot2|gemini)/i.test(CONFIG_FILE) || String(cfg.agentPreset ?? '').includes('gemini') ? 'bot2' : '')
     || 'bot1'
   ).trim() || 'bot1';
+  const isBot2 = botId === 'bot2' || botId === 'gemini';
   const runtimeEngine = resolveRuntimeEngine(cfg);
   const memoryV2Dir = resolveMemoryV2Dir({ rootDir: ROOT, configFile: CONFIG_FILE, cfg, botId });
 
@@ -2148,11 +2148,14 @@ async function main() {
   if (runtimeEngine === 'direct') {
     const workspaceRoot = path.resolve(ROOT, '..');
     const bmDataRoot = path.dirname(memoryV2Dir);
-    const diaryDirForRecall = String(cfg.memoryV2?.diary?.dirName || (botId === 'bot2' || botId === 'gemini' ? 'bot2-diary' : 'bot1-diary')).trim();
+    const diaryDirForRecall = String(cfg.memoryV2?.diary?.dirName || (isBot2 ? 'bot2-diary' : 'bot1-diary')).trim();
+    const legacyDiaryDir = isBot2 ? 'gemini-diary' : 'qq-diary';
+    const recallDirs = [path.join(bmDataRoot, 'notes'), path.join(bmDataRoot, diaryDirForRecall)];
+    if (legacyDiaryDir !== diaryDirForRecall) recallDirs.push(path.join(bmDataRoot, legacyDiaryDir));
     const memosyncBridge = createMemosyncBridge({
       memoryDir: memoryV2Dir,
-      recallDirs: [path.join(bmDataRoot, 'notes'), path.join(bmDataRoot, diaryDirForRecall)],
-      hitsFile: path.join(bmDataRoot, botId === 'bot2' || botId === 'gemini' ? 'memory-hits-bot2.json' : 'memory-hits-bot1.json'),
+      recallDirs,
+      hitsFile: path.join(bmDataRoot, isBot2 ? 'memory-hits-bot2.json' : 'memory-hits-bot1.json'),
       backupRoot: path.join(STATE_DIR, 'backups', 'memory-secret-sweep'),
       getKnownTokens: () => [...KNOWN_AGENT_TOKENS],
       log: (...args) => log(...args),
@@ -2379,8 +2382,8 @@ function isStallRetryExempt(key) {
   const activeMemory = createActiveMemory({
     memoryDir: memoryV2Dir,
     botId,
-    botName: String(cfg.socialV2?.peer?.selfName || (botId === 'gemini' ? 'Bot-Beta' : 'Bot-Alpha')).trim(),
-    selfPronoun: String(cfg.memoryV2?.active?.selfPronoun || (botId === 'gemini' ? '本喵/猫猫' : '我')).trim(),
+    botName: String(cfg.socialV2?.peer?.selfName || (isBot2 ? 'Bot-Beta' : 'Bot-Alpha')).trim(),
+    selfPronoun: String(cfg.memoryV2?.active?.selfPronoun || '我').trim(),
     ownerCallName: String(cfg.memoryV2?.active?.ownerCallName || '').trim(),
     ownerQQ: String(cfg.ownerQQ ?? ''),
     getSelfQQ: () => {
@@ -2391,7 +2394,7 @@ function isStallRetryExempt(key) {
       }
     },
     peerQQ: String(cfg.socialV2?.peer?.peerQQ ?? '').trim(),
-    peerName: String(cfg.socialV2?.peer?.peerName ?? (botId === 'gemini' ? 'Bot-Alpha' : 'Bot-Beta')).trim(),
+    peerName: String(cfg.socialV2?.peer?.peerName ?? (isBot2 ? 'Bot-Alpha' : 'Bot-Beta')).trim(),
     config: cfg.memoryV2?.active ?? {},
     isAnyTurnActive: () => {
       for (const [k, sid] of Object.entries(state.sessions || {})) {
@@ -2485,14 +2488,14 @@ function isStallRetryExempt(key) {
     archiveSession: (sid) => api.workspace.archiveSession({ sessionId: sid }),
     log: (...args) => log(...args)
   });
-  const diaryDirName = String(cfg.memoryV2?.diary?.dirName || (botId === 'gemini' ? 'gemini-diary' : 'qq-diary')).trim();
+  const diaryDirName = String(cfg.memoryV2?.diary?.dirName || (isBot2 ? 'bot2-diary' : 'bot1-diary')).trim();
   const diaryDir = path.join(path.dirname(memoryV2Dir), diaryDirName);
   const offlineDiary = createOfflineDiary({
     memoryDir: memoryV2Dir,
     diaryDir,
     botId,
-    botName: String(cfg.socialV2?.peer?.selfName || (botId === 'gemini' ? 'Bot-Beta' : 'Bot-Alpha')).trim(),
-    selfPronoun: String(cfg.memoryV2?.active?.selfPronoun || (botId === 'gemini' ? '本喵/猫猫' : '我')).trim(),
+    botName: String(cfg.socialV2?.peer?.selfName || (isBot2 ? 'Bot-Beta' : 'Bot-Alpha')).trim(),
+    selfPronoun: String(cfg.memoryV2?.active?.selfPronoun || '我').trim(),
     ownerCallName: String(cfg.memoryV2?.active?.ownerCallName || '').trim(),
     ownerQQ: String(cfg.ownerQQ ?? ''),
     getSelfQQ: () => {
@@ -2503,7 +2506,7 @@ function isStallRetryExempt(key) {
       }
     },
     peerQQ: String(cfg.socialV2?.peer?.peerQQ ?? '').trim(),
-    peerName: String(cfg.socialV2?.peer?.peerName ?? (botId === 'gemini' ? 'Bot-Alpha' : 'Bot-Beta')).trim(),
+    peerName: String(cfg.socialV2?.peer?.peerName ?? (isBot2 ? 'Bot-Alpha' : 'Bot-Beta')).trim(),
     config: cfg.memoryV2?.diary ?? {},
     isAnyTurnActive: () => {
       for (const [k, sid] of Object.entries(state.sessions || {})) {
@@ -7051,8 +7054,9 @@ function isStallRetryExempt(key) {
                   // 看不到任何异常——投递返回 ok，日志一片安静，只有机器人不说话。
                   // 而一个能工作的模型，哪怕决定不发言，也至少会产出一点文本。
                   // 所以「零输出 + 零动作」是通道坏掉最可靠的可用信号。
+                  const isAbortedTurn = ended?.reason?.kind === 'aborted' || ended?.reason?.kind === 'cancelled';
                   const producedText = String(ended?.text ?? '').trim();
-                  if (!producedText || isChannelError) {
+                  if (!isAbortedTurn && (!producedText || isChannelError)) {
                     const failDetail = turnErrMsg || `reason=${ended?.reason?.kind ?? '?'}`;
                     const rotated = noteChannelFailureV2(isChannelError ? '回合通道错误' : '回合无任何输出', failDetail, 2);
                     // [v9] 降级了还不够：这一轮是**因为通道坏掉而失败**的，而 DSH 当时
@@ -7133,7 +7137,7 @@ function isStallRetryExempt(key) {
                 disarmPendingWakeLease(key);
                 const playedPhone = playedPhoneThisTurn;
                 const turnErrored = ended.reason?.kind === 'error';
-                const turnAborted = ended.reason?.kind === 'aborted';
+                const turnAborted = ended.reason?.kind === 'aborted' || ended.reason?.kind === 'cancelled';
                 if (wakeConfigUpdatedKeys.has(key) || markReadCalledKeys.has(key) || playedPhone || willRecover || turnErrored || turnAborted) {
                   ensureWakeableV2(getSocialV2State(key), { key });
                   wakeConfigUpdatedKeys.delete(key);

@@ -704,6 +704,7 @@ export function createDirectRuntimeAdapter({
     emitSessionEvent(sess.sessionId, { type: 'turn/start', data: { turn } });
 
     let reason = { kind: 'completed' };
+    let stepTimedOutError = null;
     try {
       const rawBlocks = Array.isArray(item.content) ? item.content : [{ type: 'text', text: String(item.content ?? '') }];
       const rawTextForRecall = rawBlocks
@@ -727,7 +728,7 @@ export function createDirectRuntimeAdapter({
 
       for (let step = 1; step <= maxStepsPerTurn; step += 1) {
         if (turnAbort.signal.aborted) {
-          reason = { kind: 'cancelled' };
+          reason = { kind: 'aborted' };
           break;
         }
         sess.updatedAt = Date.now();
@@ -738,6 +739,7 @@ export function createDirectRuntimeAdapter({
         const forceReasoningField = Boolean(effort) && /deepseek/i.test(modelId);
 
         while (true) {
+          stepTimedOutError = null;
           const apiMessages = buildApiMessages(sess.systemPrompt, sess.history, { forceReasoningField });
           const body = {
             model: modelId,
@@ -755,7 +757,8 @@ export function createDirectRuntimeAdapter({
           const armStepTimer = () => {
             if (stepTimer) clearTimeout(stepTimer);
             stepTimer = setTimeout(() => {
-              try { turnAbort.abort(new Error(`LLM 步骤超时（${stepTimeoutMs}ms）`)); } catch {}
+              stepTimedOutError = new Error(`LLM 步骤超时（${stepTimeoutMs}ms）`);
+              try { turnAbort.abort(stepTimedOutError); } catch {}
             }, stepTimeoutMs);
             stepTimer.unref?.();
           };
@@ -894,7 +897,7 @@ export function createDirectRuntimeAdapter({
         const collectedImages = [];
         for (const tc of stepResult.validToolCalls) {
           if (turnAbort.signal.aborted) {
-            reason = { kind: 'cancelled' };
+            reason = { kind: 'aborted' };
             break;
           }
           const callName = toolRegistry?.resolveToolName?.(tc.function.name) || tc.function.name;
@@ -966,8 +969,12 @@ export function createDirectRuntimeAdapter({
         }
       }
     } catch (err) {
-      if (turnAbort.signal.aborted) {
-        reason = { kind: 'cancelled' };
+      if (stepTimedOutError) {
+        const msg = String(stepTimedOutError.message || err?.message || err);
+        log(`[direct-runtime] 会话 ${sess.sessionId} turn=${turn} 步骤超时: ${msg}`);
+        reason = { kind: 'error', error: { message: msg } };
+      } else if (turnAbort.signal.aborted) {
+        reason = { kind: 'aborted' };
       } else {
         const msg = String(err?.message ?? err);
         log(`[direct-runtime] 会话 ${sess.sessionId} turn=${turn} 异常: ${msg}`);

@@ -887,7 +887,7 @@ export function startConsoleServer(deps) {
           }
           // 在线时先核对 DSH 实际公布的 modelCatalog，拦截 provider/model 错配
           // （例如把 anthropic-compat 下的模型误配到 openai-compat）导致的假切换。
-          if (typeof fetchModelCatalog === 'function' && deps.dshReady !== false) {
+          if (deps.runtimeEngine !== 'direct' && typeof fetchModelCatalog === 'function' && deps.dshReady !== false) {
             let liveCatalog = null;
             try {
               if (!deps.modelCatalogInFlight) {

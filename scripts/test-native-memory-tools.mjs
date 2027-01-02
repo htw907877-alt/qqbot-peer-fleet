@@ -144,3 +144,70 @@ test('checkProtectedMemoryWrite blocks memory/ and inbox bypass attempts', async
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('native-memory-tools blocks symlink/junction escape and directory cycles', async () => {
+  const tmp = makeTempDir('peer-fleet-mem-root-');
+  const outside = makeTempDir('peer-fleet-mem-out-');
+  const sentinel = 'EXTERNAL_SECRET_SENTINEL_9f3c2a';
+  const extFile = path.join(outside, 'secret.md');
+  fs.writeFileSync(extFile, `# External\n${sentinel}\n`, 'utf8');
+
+  const projectRoot = path.join(tmp, 'bot1');
+  fs.mkdirSync(path.join(projectRoot, 'notes'), { recursive: true });
+  fs.writeFileSync(path.join(projectRoot, 'notes', 'inside.md'), '# Inside\nsafe local note\n', 'utf8');
+
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const escapeLink = path.join(projectRoot, 'escape-link');
+  const cycleLink = path.join(projectRoot, 'notes', 'cycle-link');
+
+  const engine = createNativeMemoryEngine({ project: 'bot1', dataDir: tmp });
+  try {
+    let createdEscape = false;
+    try {
+      fs.symlinkSync(outside, escapeLink, linkType);
+      createdEscape = true;
+    } catch {}
+    let createdCycle = false;
+    try {
+      fs.symlinkSync(projectRoot, cycleLink, linkType);
+      createdCycle = true;
+    } catch {}
+
+    const s = await engine.execute('search_notes', { query: sentinel, output_format: 'json' });
+    assert.equal(s.isError, false);
+    if (createdEscape) {
+      assert.equal(JSON.parse(s.content[0].text).total, 0, 'external junction/symlink must not be indexed');
+    }
+
+    const g = await engine.execute('grep', { pattern: sentinel });
+    assert.equal(g.isError, false);
+    if (createdEscape) {
+      assert.equal(g.content[0].text.includes('secret.md'), false, 'external junction/symlink must not appear in grep');
+      assert.equal(g.content[0].text.includes('escape-link'), false, 'external junction/symlink path must not appear in grep');
+      assert.ok(g.content[0].text.includes('未在项目'), 'grep should report no matches for external sentinel');
+    }
+
+    const r = await engine.execute('read_note', { identifier: 'escape-link/secret.md' });
+    assert.equal(r.isError, true, 'read_note must reject external escaped path');
+
+    const e = await engine.execute('edit_note', {
+      identifier: 'escape-link/secret.md',
+      operation: 'append',
+      content: 'tamper',
+    });
+    assert.equal(e.isError, true, 'edit_note must reject external escaped path');
+    assert.equal(fs.readFileSync(extFile, 'utf8').includes('tamper'), false);
+
+    if (createdCycle) {
+      const ok = await engine.execute('search_notes', { query: 'safe local note', output_format: 'json' });
+      assert.equal(ok.isError, false);
+      assert.ok(JSON.parse(ok.content[0].text).total >= 1);
+    }
+  } finally {
+    try { if (fs.existsSync(cycleLink)) fs.unlinkSync(cycleLink); } catch {}
+    try { if (fs.existsSync(escapeLink)) fs.unlinkSync(escapeLink); } catch {}
+    engine.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

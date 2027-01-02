@@ -59,15 +59,15 @@ test('facts.md 120 条满载压测: 中文二元/口语/中英混排/标签召�
   const targetFacts = [
     { id: 'f001', tag: '偏好', text: '模型选择以判断能力优先，其次性价比，讨厌厂商锁定', src: 'owner', date: '2026-12-08', conf: 'explicit' },
     { id: 'f002', tag: '雷区', text: '夸奖不要说空洞彩虹屁，必须有具体理由再夸', src: 'owner', date: '2026-12-08', conf: 'explicit' },
-    { id: 'f003', tag: '语音', text: 'Bot-Alpha嗓子使用原神茜特菈莉微调声线，语速固定在0.8倍速更自然', src: 'owner', date: '2026-12-12', conf: 'explicit' },
-    { id: 'f004', tag: '语音', text: 'Bot-Beta采用卡通萌系样本包微调音色，日常说话音量不能太轻', src: 'owner', date: '2026-12-08', conf: 'explicit' },
-    { id: 'f005', tag: '技术', text: '双Bot部署在阿里云ECS Windows Server 2022，本地经SSH隧道连控制台', src: 'owner', date: '2026-12-10', conf: 'explicit' },
-    { id: 'f006', tag: '技术', text: 'Colab T4实时语音服务按需开启，白天不用必须断开并删除运行时省算力', src: 'owner', date: '2026-12-09', conf: 'explicit' },
-    { id: 'f007', tag: '习惯', text: '喜欢在B站刷科技和游戏区视频，双Bot保留B站工具权限但关闭手机ADB', src: 'owner', date: '2026-12-11', conf: 'explicit' },
+    { id: 'f003', tag: '声线', text: 'Bot-Alpha默认提示音色语速固定在0.8倍速更清晰自然', src: 'owner', date: '2026-12-12', conf: 'explicit' },
+    { id: 'f004', tag: '声线', text: 'Bot-Beta采用轻量简洁合成提示音，日常提醒音量不能太轻', src: 'owner', date: '2026-12-08', conf: 'explicit' },
+    { id: 'f005', tag: '技术', text: '双Bot部署在云主机Windows Server环境，本地经SSH隧道连控制台', src: 'owner', date: '2026-12-10', conf: 'explicit' },
+    { id: 'f006', tag: '技术', text: 'GPU T4离线批处理任务按需开启，白天不用必须断开并释放实例省算力', src: 'owner', date: '2026-12-09', conf: 'explicit' },
+    { id: 'f007', tag: '习惯', text: '喜欢在技术社区浏览开源和工具区帖子，双Bot仅保留网页检索工具并关闭外部设备控制', src: 'owner', date: '2026-12-11', conf: 'explicit' },
     { id: 'f008', tag: '模型', text: 'Bot-Beta主力模型走provider-a的glm-5.3-flash，降级链用provider-b和provider-c', src: 'owner', date: '2026-12-11', conf: 'explicit' },
     { id: 'f009', tag: '饮食', text: '喝美式咖啡从不加糖，奶茶只点三分糖少冰', src: 'owner', date: '2026-12-01', conf: 'explicit' },
     { id: 'f010', tag: '作息', text: '工作日晚上经常折腾代码到深夜，凌晨十二点后别主动刷屏打扰', src: 'owner', date: '2026-12-05', conf: 'explicit' },
-    { id: 'f011', tag: '项目', text: '正在推进qq-bridge借鉴MuseBot的双层主动记忆和近况卡架构升级', src: 'owner', date: '2026-12-12', conf: 'explicit' },
+    { id: 'f011', tag: '项目', text: '正在推进peer-fleet借鉴双层主动记忆和近况卡架构升级', src: 'owner', date: '2026-12-12', conf: 'explicit' },
     { id: 'f012', tag: '关系', text: '主人习惯在群里同时和Bot-Alpha与Bot-Beta互动，两只Bot需靠peer协同防刷屏', src: 'owner', date: '2026-12-10', conf: 'explicit' },
     // 故意放一条内容近似但 inferred + group 来源的竞争条目，验证 explicit/owner 胜出
     { id: 'f013', tag: '饮食', text: '听说美式咖啡加糖也挺好喝的', src: 'group:999999', date: '2026-12-02', conf: 'inferred' }
@@ -108,15 +108,15 @@ test('facts.md 120 条满载压测: 中文二元/口语/中英混排/标签召�
   const cases = [
     { q: '换新模型要不要看性价比和厂商锁定', expectId: 'f001', desc: '精准二元命中' },
     { q: '别吹彩虹屁了，说说具体理由', expectId: 'f002', desc: '口语改写命中' },
-    { q: 'Bot-Alpha这个声音语速调到0.8怎么样', expectId: 'f003', desc: '角色+数字参数命中' },
+    { q: 'Bot-Alpha这个提示音语速调到0.8怎么样', expectId: 'f003', desc: '角色+数字参数命中' },
     { q: 'Bot-Beta音色音量是不是有点轻', expectId: 'f004', desc: '多关键词组合命中' },
-    { q: '阿里云ECS上那个SSH隧道怎么连', expectId: 'f005', desc: '英文缩写+中文命中' },
-    { q: 'Colab T4 白天记得断开省算力', expectId: 'f006', desc: '短英数词 T4 命中' },
-    { q: '帮我去B站搜下视频，手机ADB关了吗', expectId: 'f007', desc: '中英混排 B站 命中' },
+    { q: '云主机Windows上那个SSH隧道怎么连', expectId: 'f005', desc: '英文缩写+中文命中' },
+    { q: 'GPU T4 白天记得断开省算力', expectId: 'f006', desc: '短英数词 T4 命中' },
+    { q: '技术社区浏览开源帖子，设备控制关了吗', expectId: 'f007', desc: '中英混排检索命中' },
     { q: 'provider-a 的 glm-5.3-flash 降级链是啥', expectId: 'f008', desc: '模型标识精确命中' },
     { q: '点一杯美式咖啡要加糖吗', expectId: 'f009', desc: '饮食事实命中且 explicit 压过 inferred' },
     { q: '凌晨睡了别打扰我作息', expectId: 'f010', desc: '作息标签+关键词命中' },
-    { q: 'qq-bridge 双层记忆和近况卡升级进度', expectId: 'f011', desc: '项目主线命中' },
+    { q: 'peer-fleet 双层记忆和近况卡升级进度', expectId: 'f011', desc: '项目主线命中' },
     { q: '我有什么雷区要注意', expectId: 'f002', desc: '纯标签指向检索' }
   ];
 
@@ -140,7 +140,7 @@ test('facts.md 120 条满载压测: 中文二元/口语/中英混排/标签召�
   assert.equal(noiseHits.length, 0, `完全无关话题应返回 0 条（实得 ${noiseHits.length} 条）`);
 
   // 渲染预算与注释剥离验证
-  const rendered = renderFactsBlock(searchFacts(idx, '模型 语音 咖啡 B站', { topK: 8 }), { maxChars: 450 });
+  const rendered = renderFactsBlock(searchFacts(idx, '模型 声线 咖啡 开源', { topK: 8 }), { maxChars: 450 });
   assert.ok(rendered.length > 0 && rendered.length <= 450, `渲染结果应在 450 字预算内（实得 ${rendered.length}）`);
   assert.ok(!rendered.includes('<!--'), '注入文本必须剥离 HTML 元数据注释省 Token');
 });

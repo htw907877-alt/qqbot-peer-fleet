@@ -76,10 +76,11 @@ function escapeTemplateBraces(s) {
 }
 
 function shortBotDisplayName(botName, botId) {
-  const raw = String(botName || (botId === 'gemini' ? 'Bot-Beta' : 'Bot-Alpha')).trim();
+  const isBot2 = botId === 'bot2' || botId === 'gemini';
+  const raw = String(botName || (isBot2 ? 'Bot-Beta' : 'Bot-Alpha')).trim();
   const base = raw.split(/[（(]/)[0].trim();
   const cleaned = (base || raw || 'bot').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim();
-  return cleaned || (botId === 'gemini' ? 'Bot-Beta' : 'Bot-Alpha');
+  return cleaned || (isBot2 ? 'Bot-Beta' : 'Bot-Alpha');
 }
 
 /**

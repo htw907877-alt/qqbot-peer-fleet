@@ -547,3 +547,61 @@ test('fleet-console real runBotPower calls POST /api/shutdown with bot console t
     fs.rmSync(fx.tmp, { recursive: true, force: true });
   }
 });
+
+test('fleet-console allows Direct bot hot-switch with unlisted model, off effort, and fallbackChain even when DSH settings.yaml exists', async () => {
+  const fx = createFixtureRoot();
+  const bot1Json = JSON.parse(fs.readFileSync(fx.bot1Cfg, 'utf8'));
+  bot1Json.runtime = { engine: 'direct', baseUrl: 'http://127.0.0.1:1/v1' };
+  bot1Json.dsh = { provider: 'openai', model: 'initial-model', reasoningEffort: 'medium' };
+  fs.writeFileSync(fx.bot1Cfg, JSON.stringify(bot1Json, null, 2));
+
+  // Add a colliding provider named "openai" in DSH settings.yaml with a different model list
+  fs.writeFileSync(fx.settingsPath, [
+    'llm-pi:',
+    '  providers:',
+    '    - id: openai',
+    '      displayName: DSH OpenAI',
+    '      models:',
+    '        - id: dsh-only-model',
+    '          name: DSH Only Model',
+  ].join('\n'), 'utf8');
+
+  const fc = createFleetConsoleServer({
+    port: 0,
+    root: fx.root,
+    publicDir: fx.publicDir,
+    settingsPath: fx.settingsPath,
+    token: 'fleet-direct-token-123456789012345678',
+    discoverDsh: async () => ({ port: null, baseUrl: null, source: 'not-found' }),
+    bots: [
+      { id: 'bot1', name: 'Bot-Alpha', configFile: fx.bot1Cfg, stateDir: fx.bot1State, bmDir: fx.bm1 },
+      { id: 'bot2', name: 'Bot-Beta', configFile: fx.bot2Cfg, stateDir: fx.bot2State, bmDir: fx.bm2 },
+    ],
+  });
+  try {
+    const info = await fc.start();
+    const res = await fetch(`http://127.0.0.1:${info.port}/api/fleet/bot/model`, {
+      method: 'POST',
+      headers: { 'x-console-token': info.token, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        botId: 'bot1',
+        provider: 'openai',
+        model: 'unlisted-custom-model',
+        reasoningEffort: 'off',
+        fallbackChain: ['openai/backup-model'],
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+
+    const saved = JSON.parse(fs.readFileSync(fx.bot1Cfg, 'utf8'));
+    assert.equal(saved.dsh.provider, 'openai');
+    assert.equal(saved.dsh.model, 'unlisted-custom-model');
+    assert.equal(saved.dsh.reasoningEffort, 'off');
+    assert.deepEqual(saved.dsh.fallbackChain, ['openai/backup-model']);
+  } finally {
+    await fc.close();
+    fs.rmSync(fx.tmp, { recursive: true, force: true });
+  }
+});

@@ -21,6 +21,7 @@ import {
   canonicalizeJson,
   truncateToolOutput,
   normalizeMcpToolResult,
+  createToolRegistry,
 } from '../src/runtime/tool-registry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -372,5 +373,135 @@ test('DirectAgentRuntime repairs dangling tool_calls when reloading JSONL from d
     await adapter?.close?.();
     await mock.close();
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('createToolRegistry defaults Bot 2 to snowluma-gemini with bidirectional bot2 aliases', async () => {
+  const emptyExt = { tools: [], execute: async () => ({ content: [], isError: false }), close: () => {} };
+  const regDefault = await createToolRegistry({
+    botId: 'bot2',
+    includeWebSearch: false,
+    externalMcpBridge: emptyExt,
+  });
+  try {
+    assert.ok(regDefault.toolNames.includes('mcp__snowluma-gemini__qq_send_message'));
+    assert.equal(
+      regDefault.resolveToolName('mcp__snowluma-gemini__qq_send_message'),
+      'mcp__snowluma-gemini__qq_send_message',
+    );
+    assert.equal(
+      regDefault.resolveToolName('mcp__snowluma-bot2__qq_send_message'),
+      'mcp__snowluma-gemini__qq_send_message',
+    );
+    assert.equal(
+      regDefault.resolveToolName('qq_send_message'),
+      'mcp__snowluma-gemini__qq_send_message',
+    );
+  } finally {
+    await regDefault.close();
+  }
+
+  const regOverride = await createToolRegistry({
+    botId: 'bot2',
+    cfg: { socialV2: { mcpServerName: 'snowluma-bot2' } },
+    includeWebSearch: false,
+    externalMcpBridge: emptyExt,
+  });
+  try {
+    assert.ok(regOverride.toolNames.includes('mcp__snowluma-bot2__qq_send_message'));
+    assert.equal(
+      regOverride.resolveToolName('mcp__snowluma-gemini__qq_send_message'),
+      'mcp__snowluma-bot2__qq_send_message',
+    );
+    assert.equal(
+      regOverride.resolveToolName('qq_send_message'),
+      'mcp__snowluma-bot2__qq_send_message',
+    );
+  } finally {
+    await regOverride.close();
+  }
+});
+
+test('DirectAgentRuntime distinguishes step timeout (error) from external abort (aborted)', async () => {
+  const tmp = makeTempDir();
+  const events = [];
+  const abort = new AbortController();
+  let adapter;
+  const mock = await startMockOpenAi((req, res) => {
+    req.on('close', () => {
+      try { res.end(); } catch {}
+    });
+    // Intentionally stall until client aborts or times out
+  });
+  try {
+    adapter = createDirectRuntimeAdapter({
+      cfg: { runtime: { engine: 'direct', baseUrl: mock.baseUrl, stepTimeoutMs: 80 } },
+      rootDir: REPO_ROOT,
+      stateDir: tmp,
+      toolRegistry: { openAiTools: [], toolNames: [], resolveToolName: (n) => n, execute: async () => ({ text: '', images: [], isError: false }), close: async () => {} },
+    });
+    const created = await adapter.sessions.create({ agentPreset: 'qq-chat-v2' });
+    const sid = created.result.value.sessionId;
+
+    const muxDone = (async () => {
+      for await (const env of adapter.events.mux({}, abort.signal)) {
+        events.push(env.payload.event);
+        if (env.payload.event.type === 'turn/end') { abort.abort(); break; }
+      }
+    })();
+
+    await adapter.sessions.prompt({ sessionId: sid, content: [{ type: 'text', text: 'stall timeout' }] });
+    await muxDone;
+
+    const ended = events.find((e) => e.type === 'turn/end');
+    assert.ok(ended);
+    assert.equal(ended.data.reason.kind, 'error');
+    assert.match(String(ended.data.reason.error?.message || ''), /步骤超时/);
+  } finally {
+    abort.abort();
+    await adapter?.close?.();
+    await mock.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  const tmp2 = makeTempDir();
+  const events2 = [];
+  const abort2 = new AbortController();
+  let adapter2;
+  const mock2 = await startMockOpenAi((req, res) => {
+    req.on('close', () => {
+      try { res.end(); } catch {}
+    });
+  });
+  try {
+    adapter2 = createDirectRuntimeAdapter({
+      cfg: { runtime: { engine: 'direct', baseUrl: mock2.baseUrl, stepTimeoutMs: 10_000 } },
+      rootDir: REPO_ROOT,
+      stateDir: tmp2,
+      toolRegistry: { openAiTools: [], toolNames: [], resolveToolName: (n) => n, execute: async () => ({ text: '', images: [], isError: false }), close: async () => {} },
+    });
+    const created = await adapter2.sessions.create({ agentPreset: 'qq-chat-v2' });
+    const sid = created.result.value.sessionId;
+
+    const muxDone = (async () => {
+      for await (const env of adapter2.events.mux({}, abort2.signal)) {
+        events2.push(env.payload.event);
+        if (env.payload.event.type === 'turn/end') { abort2.abort(); break; }
+      }
+    })();
+
+    await adapter2.sessions.prompt({ sessionId: sid, content: [{ type: 'text', text: 'stall abort' }] });
+    await new Promise((r) => setTimeout(r, 40));
+    await adapter2.stopSessionWork(sid);
+    await muxDone;
+
+    const ended = events2.find((e) => e.type === 'turn/end');
+    assert.ok(ended);
+    assert.equal(ended.data.reason.kind, 'aborted');
+  } finally {
+    abort2.abort();
+    await adapter2?.close?.();
+    await mock2.close();
+    fs.rmSync(tmp2, { recursive: true, force: true });
   }
 });

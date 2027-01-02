@@ -630,6 +630,12 @@ export function createNativeMemoryEngine({
 
   function syncIndex() {
     if (!fs.existsSync(rootDir)) return { total: 0, updated: 0, removed: 0 };
+    let realRoot;
+    try { realRoot = fs.realpathSync(rootDir); } catch { return { total: 0, updated: 0, removed: 0 }; }
+    const isWin = process.platform === 'win32';
+    const normKey = (p) => (isWin ? p.toLowerCase() : p);
+    const visitedDirs = new Set([normKey(realRoot)]);
+    const MAX_WALK_DEPTH = 24;
     const existing = new Map();
     for (const row of selectAllMetaStmt.all()) {
       existing.set(row.rel_path, { mtimeMs: row.mtime_ms, sizeBytes: row.size_bytes });
@@ -638,14 +644,28 @@ export function createNativeMemoryEngine({
     let updated = 0;
 
     function walk(dir, depth = 0) {
+      if (depth > MAX_WALK_DEPTH) return;
       let entries;
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
       for (const ent of entries) {
         if (ent.name.startsWith('.')) continue;
+        if (ent.isSymbolicLink()) continue;
         const abs = path.join(dir, ent.name);
+        let lst;
+        try { lst = fs.lstatSync(abs); } catch { continue; }
+        if (lst.isSymbolicLink()) continue;
+        let realAbs;
+        try { realAbs = fs.realpathSync(abs); } catch { continue; }
+        if (!isPathInsideRoot(realAbs, realRoot)) {
+          log(`[native-memory:${proj}] 跳过越界路径 ${ent.name}`);
+          continue;
+        }
         if (ent.isDirectory()) {
           if (depth === 0 && ignoreSet.has(ent.name.toLowerCase())) continue;
           if (ignoreSet.has(ent.name.toLowerCase()) && ent.name.toLowerCase() !== proj.toLowerCase()) continue;
+          const rk = normKey(realAbs);
+          if (visitedDirs.has(rk)) continue;
+          visitedDirs.add(rk);
           walk(abs, depth + 1);
         } else if (ent.isFile() && ent.name.toLowerCase().endsWith('.md')) {
           const rel = path.relative(rootDir, abs).replace(/\\/g, '/');
@@ -1058,6 +1078,7 @@ export function createNativeMemoryEngine({
         text: `未找到笔记：${id}（请先用 search_notes 或 grep 确认标题或 permalink）`,
       };
     }
+    assertSafePath(rec.absPath);
     const includeContent = args.include_content !== false;
     const header = [
       `# ${rec.title}`,
@@ -1182,6 +1203,7 @@ export function createNativeMemoryEngine({
     const pathBlocked = checkProtectedMemoryWrite('edit_note', { path: rec.relPath, permalink: rec.permalink });
     if (pathBlocked) return { isError: true, text: pathBlocked };
 
+    assertSafePath(rec.absPath);
     const raw = fs.readFileSync(rec.absPath, 'utf8');
     const currentChecksum = sha256Short(raw);
     if (args.expected_checksum) {

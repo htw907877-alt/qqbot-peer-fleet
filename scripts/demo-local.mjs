@@ -22,7 +22,7 @@ import { createFleetConsoleServer } from '../src/fleet-console.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SMOKE_EXIT = process.argv.includes('--smoke-exit');
-const RESERVED_PORTS = new Set([3000, 3001, 3100, 3101, 3102, 3425]);
+const RESERVED_PORTS = new Set([3000, 3001, 3100, 3101, 3102]);
 const TOKEN_1 = `demo-bot1-${crypto.randomBytes(12).toString('hex')}`;
 const TOKEN_2 = `demo-bot2-${crypto.randomBytes(12).toString('hex')}`;
 const DSH_TOKEN = `demo-dsh-${crypto.randomBytes(12).toString('hex')}`;

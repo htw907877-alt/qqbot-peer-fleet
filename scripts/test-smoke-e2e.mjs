@@ -16,7 +16,7 @@ const ONE_BOT_TOKEN_1 = 'smoke-onebot-token-bot1-123';
 const ONE_BOT_TOKEN_2 = 'smoke-onebot-token-bot2-456';
 const DSH_TOKEN = 'smoke-dsh-token-123456';
 const PEER_SECRET = 'smoke-peer-secret-123456';
-const RESERVED_PORTS = new Set([3000, 3001, 3100, 3101, 3102, 3425]);
+const RESERVED_PORTS = new Set([3000, 3001, 3100, 3101, 3102]);
 
 function getFreePort(exclude = new Set()) {
   return new Promise((resolve, reject) => {

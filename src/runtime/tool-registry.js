@@ -122,7 +122,7 @@ export async function createToolRegistry({
 } = {}) {
   const idLower = String(botId || 'bot1').toLowerCase();
   const isBot2 = idLower === 'bot2' || idLower === 'gemini';
-  const snowlumaServerName = String(cfg?.socialV2?.mcpServerName || (isBot2 ? 'snowluma-bot2' : 'snowluma')).trim();
+  const snowlumaServerName = String(cfg?.socialV2?.mcpServerName || (isBot2 ? 'snowluma-gemini' : 'snowluma')).trim();
   const snowlumaPrefix = `mcp__${snowlumaServerName}__`;
   const webPrefix = 'mcp__web-search-safe__';
 
@@ -155,6 +155,14 @@ export async function createToolRegistry({
         return normalizeMcpToolResult(res, { toolName: fullName, maxChars: maxOutputChars });
       });
       aliasMap.set(tool.name, fullName);
+      if (isBot2) {
+        for (const altServer of ['snowluma-gemini', 'snowluma-bot2']) {
+          const altName = `mcp__${altServer}__${tool.name}`;
+          if (altName !== fullName && !aliasMap.has(altName)) {
+            aliasMap.set(altName, fullName);
+          }
+        }
+      }
     }
   }
 

@@ -256,7 +256,7 @@ test('LAT-2：scheduleWakeV2 在 immediate=true 时快速唤醒，普通入站�
   const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
   assert.match(bridge, /scheduleWakeV2\(key,\s*item\.reason,\s*\{[\s\S]{0,160}immediate:\s*true/);
   assert.match(bridge, /stallCancelMs[\s\S]{0,80}3\s*\*\s*60\s*\*\s*1000/);
-  assert.match(bridge, /const turnAborted = ended\.reason\?\.kind === 'aborted';[\s\S]{0,200}turnAborted\)/);
+  assert.match(bridge, /const turnAborted = ended\.reason\?\.kind === 'aborted'(?:\s*\|\|\s*ended\.reason\?\.kind === 'cancelled')?;[\s\S]{0,200}turnAborted\)/);
   assert.match(bridge, /(?:pickNextPendingWakeCandidate|while\s*\(Array\.isArray\(stEnd\.pendingWakeReasons\)\s*&&\s*stEnd\.pendingWakeReasons\.length\))/);
   const consoleSrc = fs.readFileSync(path.join(ROOT, 'src', 'console-server.js'), 'utf8');
   assert.doesNotMatch(consoleSrc, /(^|[^\w.])modelCatalogInFlight\s*=/m, 'console-server.js 必须通过 deps.modelCatalogInFlight 读写');

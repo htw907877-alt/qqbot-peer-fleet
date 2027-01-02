@@ -14,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 function getFreePort(exclude = new Set()) {
-  const reserved = new Set([3000, 3001, 3002, 3003, 3100, 3101, 3102, 3200, 3201, 3202, 3425, 5099]);
+  const reserved = new Set([3000, 3001, 3002, 3003, 3100, 3101, 3102, 3200, 3201, 3202, 5099]);
   return new Promise((resolve, reject) => {
     const attempt = () => {
       const srv = net.createServer();
