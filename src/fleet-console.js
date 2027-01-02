@@ -535,7 +535,7 @@ export function createFleetConsoleServer(options = {}) {
         const dedupeKey = `${provId}|${base}`;
         if (!base || seenEndpoints.has(dedupeKey)) continue;
         try {
-          validateDirectBaseUrl(base, { allowInsecureRemote: Boolean(cfg?.runtime?.allowInsecureRemote) });
+          validateDirectBaseUrl(base, { allowInsecureHttp: Boolean(cfg?.runtime?.allowInsecureHttp) });
         } catch {
           continue;
         }

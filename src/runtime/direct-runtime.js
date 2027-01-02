@@ -961,7 +961,7 @@ export function createDirectRuntimeAdapter({
         }
 
         if (turnAbort.signal.aborted) {
-          reason = { kind: 'cancelled' };
+          reason = { kind: 'aborted' };
           break;
         }
 

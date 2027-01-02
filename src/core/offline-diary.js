@@ -3,7 +3,7 @@
 // 核心设计：
 // - 每天北京时间 04:00~06:00（空闲窗口内）调用本地或远程 OpenAI 兼容廉价工具模型，
 //   为每只 Bot 生成一篇 180~320 字的第一人称主观小记，写入 Basic Memory 的
-//   qq-diary/ 或 gemini-diary/ 目录，走 memosync 按需召回（零常驻前缀膨胀）；
+//   bot1-diary/ 或 bot2-diary/ 目录，走 memosync 按需召回（零常驻前缀膨胀）；
 // - 独立于 src/active-memory.js，不碰既有三件套提纯链路；
 // - 含 DLP 脱敏、SENSITIVE_RE / knownToken 硬拦截、{{}} 转义、回环 URL 强校验与原子落盘。
 
@@ -277,7 +277,7 @@ export function sanitizeDiaryMarkdown(rawText, {
 export function createOfflineDiary({
   memoryDir,
   diaryDir,
-  botId = 'whale',
+  botId = 'bot1',
   botName = 'Bot-Alpha',
   selfPronoun = '',
   ownerCallName = '',
