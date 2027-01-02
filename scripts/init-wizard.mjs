@@ -109,7 +109,18 @@ const snowDir = path.resolve(flags.get('snowluma-dir') || path.join(workspaceRoo
 
 const skipDshDiscover = flags.get('skip-dsh-discover') === 'true';
 const dshUrlFlag = flags.get('dsh-url') || '';
-const dshDiscovered = (skipDshDiscover || dshUrlFlag) ? null : await discoverDshPort().catch(() => null);
+const engineFlagRaw = String(flags.get('engine') || '').trim().toLowerCase();
+const baseUrlFlag = String(flags.get('base-url') || '').trim();
+const apiKeyFlag = String(flags.get('api-key') || '').trim();
+const apiKeyEnvFlag = String(flags.get('api-key-env') || '').trim();
+const inferredNonInteractiveEngine = engineFlagRaw === 'dsh' || engineFlagRaw === 'direct'
+  ? engineFlagRaw
+  : ((baseUrlFlag || apiKeyFlag || apiKeyEnvFlag)
+    ? 'direct'
+    : (flags.has('dsh-home') || dshUrlFlag ? 'dsh' : 'direct'));
+const dshDiscovered = (skipDshDiscover || dshUrlFlag || (nonInteractive && inferredNonInteractiveEngine === 'direct'))
+  ? null
+  : await discoverDshPort().catch(() => null);
 const defaultDshUrl = dshUrlFlag || dshDiscovered?.baseUrl || 'http://127.0.0.1:3080';
 const models = loadAvailableModels(dshHome);
 
@@ -140,6 +151,10 @@ try {
   const bot2Out = path.join(outRoot, 'bots', 'bot2', 'config.json');
 
   let dual = flags.get('dual') === 'true';
+  let engine = inferredNonInteractiveEngine;
+  let directBaseUrl = baseUrlFlag || 'https://api.deepseek.com/v1';
+  let kVal = apiKeyFlag;
+  let directApiKeyEnv = apiKeyEnvFlag || 'OPENAI_API_KEY';
   let ownerQQ = Number(flags.get('owner') || 0);
   let groupId = Number(flags.get('group') || 0);
   let bot1QQ = String(flags.get('bot1-qq') || '').trim();
@@ -168,6 +183,14 @@ try {
     }
     const modeAns = (await ask('部署模式：1=单 Bot，2=双 Bot 同群协同', '2')).trim();
     dual = modeAns === '2';
+    const engAns = (await ask('运行引擎：1=Direct 直连模式（推荐，免装 DSH，任意 OpenAI 兼容 API），2=DSH 模式', '1')).trim();
+    engine = engAns === '2' ? 'dsh' : 'direct';
+    if (engine === 'direct') {
+      directBaseUrl = await ask('OpenAI 兼容 API Base URL', directBaseUrl);
+      directApiKeyEnv = await ask('API Key 环境变量名（推荐留用 OPENAI_API_KEY，不落盘密钥）', directApiKeyEnv);
+      const rawKey = await ask('直接写入 API Key（可选，留空则从环境变量读取）', '');
+      if (rawKey) kVal = rawKey;
+    }
     ownerQQ = Number(await ask('你的管理员 QQ 号（ownerQQ）', '0')) || 0;
     groupId = Number(await ask('测试群号（留空则白名单默认拒绝全部）', '0')) || 0;
     bot1QQ = await ask('Bot 1（小号一）QQ 号（可留空）', '');
@@ -233,8 +256,18 @@ try {
     : path.join(outRoot, 'bots', 'bot2', 'state', 'memory');
 
   const tpl1 = readJsonSafe(path.join(REPO_ROOT, 'config.example.json'), {});
+  const runtimeCfg = engine === 'direct'
+    ? {
+      engine: 'direct',
+      baseUrl: directBaseUrl,
+      apiKey: kVal,
+      apiKeyEnv: directApiKeyEnv,
+      nativeMemory: true,
+    }
+    : { engine: 'dsh' };
   const bot1Cfg = {
     ...tpl1,
+    runtime: runtimeCfg,
     dsh: {
       ...(tpl1.dsh || {}),
       baseUrl: defaultDshUrl,
@@ -304,6 +337,7 @@ try {
     const tpl2 = readJsonSafe(path.join(REPO_ROOT, 'bots', 'bot2', 'config.example.json'), {});
     const bot2Cfg = {
       ...tpl2,
+      runtime: runtimeCfg,
       dsh: {
         ...(tpl2.dsh || {}),
         baseUrl: defaultDshUrl,
@@ -372,10 +406,16 @@ try {
     }
   }
 
-  console.log('\n下一步只需 3 条命令：');
-  console.log('  1. npm run setup:dsh   # 挂载 DSH 预设与插件（自动备份，支持 --restore 一键还原）');
-  console.log('  2. npm run doctor      # 1 秒体检配置 / OneBot / DSH / 模型');
-  console.log('  3. npm run up          # 单终端一键启动全部服务（Ctrl+C 全部停止）\n');
+  if (engine === 'direct') {
+    console.log('\n下一步只需 2 条命令（Direct 模式无需安装 DSH 或 Python）：');
+    console.log('  1. npm run doctor      # 1 秒体检配置 / OneBot / API 端点');
+    console.log('  2. npm run up          # 单终端一键启动全部服务（Ctrl+C 全部停止）\n');
+  } else {
+    console.log('\n下一步只需 3 条命令：');
+    console.log('  1. npm run setup:dsh   # 挂载 DSH 预设与插件（自动备份，支持 --restore 一键还原）');
+    console.log('  2. npm run doctor      # 1 秒体检配置 / OneBot / DSH / 模型');
+    console.log('  3. npm run up          # 单终端一键启动全部服务（Ctrl+C 全部停止）\n');
+  }
 } finally {
   rl?.close();
 }

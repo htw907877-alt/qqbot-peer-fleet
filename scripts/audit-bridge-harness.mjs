@@ -37,6 +37,10 @@ import * as textToolRecovery from '../src/core/text-tool-recovery.js';
 import * as fallbackChannel from '../src/core/fallback-channel.js';
 import yaml from 'js-yaml';
 import { unwrap, createTurnCollector } from '../src/dsh-client.js';
+import { resolveRuntimeEngine } from '../src/runtime/dsh-adapter.js';
+import { createDirectRuntimeAdapter } from '../src/runtime/direct-runtime.js';
+import { createMemosyncBridge } from '../src/runtime/memosync-bridge.js';
+import { createToolRegistry } from '../src/runtime/tool-registry.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export async function bridgeHarness({ config = {}, savedState, globals = {}, apiEventsMux } = {}) {
@@ -159,6 +163,11 @@ export async function bridgeHarness({ config = {}, savedState, globals = {}, api
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timers.add(timer); return timer; },
     clearTimeout, setInterval: () => ({ unref() {} }), clearInterval: () => {},
     NodeApiClient: class { constructor() { return api; } },
+    resolveRuntimeEngine,
+    createDshRuntimeAdapter: () => { api.engine = 'dsh'; api.isDirect = false; return api; },
+    createDirectRuntimeAdapter,
+    createMemosyncBridge,
+    createToolRegistry,
     SnowLumaWebSocketClient: FakeBot, text: (s) => s,
     discoverDshLaunchToken: () => '', unwrap, createTurnCollector,
     ...markdown, ...sensitive, ...wait, ...safeFetch, ...forward, ...slang, ...sticker,

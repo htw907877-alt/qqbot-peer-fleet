@@ -21,6 +21,9 @@
 //   - 响应体按字节流限量读取，避免超大响应拖垮进程。
 // - 天气/新闻也走同一条 safeFetch 链路，自动继承上述防护。
 // - 搜索结果/抓取结果仅作为“候选解释”，最终是否入库仍由控制台人工确认。
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { safeFetch } from './safe-fetch.js';
 import { getWeather, getNews, NEWS_FEEDS } from './web-data.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -664,4 +667,20 @@ server.tool(
   }
 );
 
-await server.connect(new StdioServerTransport());
+export { server as webSearchMcpServer };
+
+const isMainWebSearch = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    const argvReal = fs.realpathSync(path.resolve(process.argv[1]));
+    const selfReal = fs.realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === 'win32'
+      ? argvReal.toLowerCase() === selfReal.toLowerCase()
+      : argvReal === selfReal;
+  } catch {
+    return path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
+  }
+})();
+if (isMainWebSearch) {
+  await server.connect(new StdioServerTransport());
+}

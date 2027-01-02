@@ -1,4 +1,11 @@
 {
+  "runtime": {
+    "engine": "direct",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "apiKey": "",
+    "apiKeyEnv": "OPENAI_API_KEY",
+    "nativeMemory": true
+  },
   "dsh": {
     "baseUrl": "http://127.0.0.1:3080",
     "provider": "openai",

@@ -2,6 +2,7 @@
 // 相关性与抗 SEO 噪音重排、0 字节风控多源切换，以及 web_fetch 正文净化与反爬检测。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -10,12 +11,15 @@ function loadWebTools(safeFetch) {
   const tools = new Map();
   const source = fs.readFileSync(new URL('../src/mcp-web-search-safe.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '')
+    .replace(/^export \{[^}]*\};\r?\n?/gm, '')
+    .replace(/^export (?=(?:async )?function |const |let |class )/gm, '')
+    .replaceAll('fileURLToPath(import.meta.url)', "'/fixture/src/mcp-web-search-safe.js'")
     .replace('await server.connect(new StdioServerTransport());', 'server.connect(new StdioServerTransport());');
   class McpServer {
     tool(name, description, schema, callback) { tools.set(name, { schema, callback }); }
     connect() {}
   }
-  vm.runInNewContext(source, { safeFetch, McpServer, StdioServerTransport: class {}, z, URL, setTimeout, clearTimeout });
+  vm.runInNewContext(source, { safeFetch, McpServer, StdioServerTransport: class {}, z, URL, setTimeout, clearTimeout, fs, path, process });
   return async (name, arguments_) => {
     const tool = tools.get(name);
     return tool.callback(z.object(tool.schema).parse(arguments_));

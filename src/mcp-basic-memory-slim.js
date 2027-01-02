@@ -155,12 +155,12 @@ const PROTECTED_ARG_FIELDS = [
   'title',
 ];
 
-const PROTECTED_DIR_RE = /(?:^|\/)(?:(?:qq|gemini)\/)?memory(?:\/|$)/;
+const PROTECTED_DIR_RE = /(?:^|\/)(?:(?:qq|gemini|bot1|bot2)\/)?(?:memory|qq-inbox|gemini-inbox|bot1-inbox|bot2-inbox)(?:\/|$)/;
 const PROTECTED_NAME_RE = /(?:^|\/)(?:continuity-card(?:-\d+)?|facts(?:-\d+)?|ephemeral|raw-events)(?:\.(?:md|json|jsonl))?$/;
 
-const PROTECTED_MEMORY_BLOCK_MSG = '拒绝写入：memory/ 目录（continuity-card、facts、ephemeral 等）由后台 Memory V2 自动维护，严禁通过 Basic Memory 工具修改或覆盖；请将日记/长文档写入 qq-bond 或 gemini-bond 目录。';
+const PROTECTED_MEMORY_BLOCK_MSG = '拒绝写入：memory/ 与 inbox 目录（continuity-card、facts、ephemeral、聊天流水等）由后台自动维护，严禁通过 Basic Memory 工具修改或覆盖；请将日记/长文档写入 notes/ 目录。';
 
-function normMemoryArg(val) {
+function normMemoryArg(val, { stripFilenameChars = false } = {}) {
   let s = String(val ?? '').trim();
   if (!s) return '';
   for (let i = 0; i < 2; i += 1) {
@@ -177,15 +177,43 @@ function normMemoryArg(val) {
     .replace(/\\/g, '/')
     .replace(/^memory:\/\//i, '')
     .replace(/\/+/g, '/');
+  if (stripFilenameChars) {
+    s = s
+      .split('/')
+      .map((seg) => seg.replace(/[<>:"|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim())
+      .join('/');
+  }
   s = path.posix.normalize(s);
+  s = s
+    .split('/')
+    .map((seg) => seg.replace(/[. ]+$/g, ''))
+    .join('/');
   return s
     .replace(/^(?:\.\.\/|\.\/|\/)+/, '')
     .replace(/\/+$/, '')
     .toLowerCase();
 }
 
+function collectCandidateStrings(raw, out = [], depth = 0) {
+  if (raw === null || raw === undefined || depth > 4) return out;
+  if (typeof raw === 'string') {
+    if (raw.trim()) out.push(raw);
+    return out;
+  }
+  if (Array.isArray(raw)) {
+    for (const item of raw) collectCandidateStrings(item, out, depth + 1);
+    const joined = raw.map((item) => String(item ?? '')).join('/');
+    if (joined.trim()) out.push(joined);
+    return out;
+  }
+  const coerced = String(raw).trim();
+  if (coerced && coerced !== '[object Object]') out.push(coerced);
+  return out;
+}
+
 /**
- * 拦截针对 Memory V2 自动维护目录（memory/）的 Basic Memory 写/改/删操作。
+ * 拦截针对 Memory V2 自动维护目录（memory/ 与 inbox 目录）的 Basic Memory 写/改/删操作。
+ * 同步防御数组类型混淆、URL 编码、Windows 尾随点/空格及文件名清洗前特殊尾字符绕过。
  * @param {string} toolName
  * @param {object} args
  * @returns {string|null} 被拦截时返回错误提示，否则返回 null
@@ -195,12 +223,15 @@ export function checkProtectedMemoryWrite(toolName, args) {
   if (!PROTECTED_WRITE_TOOLS.has(base)) return null;
   if (!args || typeof args !== 'object') return null;
   for (const field of PROTECTED_ARG_FIELDS) {
-    const raw = args[field];
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    const norm = normMemoryArg(raw);
-    if (!norm) continue;
-    if (PROTECTED_DIR_RE.test(norm) || PROTECTED_NAME_RE.test(norm)) {
-      return PROTECTED_MEMORY_BLOCK_MSG;
+    const candidates = collectCandidateStrings(args[field]);
+    for (const raw of candidates) {
+      for (const stripFilenameChars of [false, true]) {
+        const norm = normMemoryArg(raw, { stripFilenameChars });
+        if (!norm) continue;
+        if (PROTECTED_DIR_RE.test(norm) || PROTECTED_NAME_RE.test(norm)) {
+          return PROTECTED_MEMORY_BLOCK_MSG;
+        }
+      }
     }
   }
   return null;

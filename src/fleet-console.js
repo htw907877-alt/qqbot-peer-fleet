@@ -485,6 +485,7 @@ export function createFleetConsoleServer(options = {}) {
 
   async function buildCatalog() {
     const { providerMap, settingsProviderIds, settingsModelOwners, ensureProv } = loadSettingsProviders();
+    const hasDirectBot = bots.some((b) => String(readJsonSafe(b.configFile, {})?.runtime?.engine || '').toLowerCase() === 'direct');
 
     const proxyModels = proxyBaseUrl
       ? await fetchJsonSafe(`${proxyBaseUrl.replace(/\/+$/, '')}/v1/models`, { timeoutMs: 1200 })
@@ -496,16 +497,13 @@ export function createFleetConsoleServer(options = {}) {
         const parsed = extractProxyEfforts(m);
         const owners = settingsModelOwners.get(id);
         if (owners && owners.size > 0) {
-          // 严格按 ~/.dsh/settings.yaml 的实际 provider 归属补充能力信息，绝不跨 provider 混放模型。
           for (const ownerId of owners) {
             const existing = providerMap.get(ownerId)?.models.get(id);
             if (existing) applyProxyEnrichment(existing, m, parsed);
           }
           continue;
         }
-        // settings.yaml 已存在且定义了 DSH provider 时，未注册到 settings.yaml 的代理模型
-        // 无法被 DSH session.selectModel 选中，不能塞入下拉目录制造“假可选”。
-        if (settingsProviderIds.size > 0) continue;
+        if (settingsProviderIds.size > 0 && !hasDirectBot) continue;
         const nativeEndpoints = Array.isArray(m?.native_endpoints) ? m.native_endpoints.map(String) : [];
         const anthropicOnly = nativeEndpoints.includes('/v1/messages') && !nativeEndpoints.includes('/v1/chat/completions');
         const targetProv = anthropicOnly
@@ -524,13 +522,48 @@ export function createFleetConsoleServer(options = {}) {
       }
     }
 
+    if (hasDirectBot) {
+      const seenEndpoints = new Set();
+      for (const bot of bots) {
+        const cfg = readJsonSafe(bot.configFile, {});
+        if (String(cfg?.runtime?.engine || '').toLowerCase() !== 'direct') continue;
+        const base = String(cfg?.runtime?.baseUrl || '').trim().replace(/\/+$/, '');
+        if (!base || seenEndpoints.has(base)) continue;
+        seenEndpoints.add(base);
+        const envName = String(cfg?.runtime?.apiKeyEnv || '').trim();
+        const key = String(cfg?.runtime?.apiKey || (envName ? process.env[envName] : '') || process.env.PEER_FLEET_LLM_API_KEY || process.env.OPENAI_API_KEY || '').trim();
+        const live = await fetchJsonSafe(`${base}/models`, {
+          headers: key ? { authorization: `Bearer ${key}` } : {},
+          timeoutMs: 1200,
+        });
+        if (!live.ok || !Array.isArray(live.data?.data)) continue;
+        const provId = String(cfg?.runtime?.provider || cfg?.dsh?.provider || 'openai').trim() || 'openai';
+        const targetProv = ensureProv(provId, provId);
+        for (const m of live.data.data) {
+          const id = String(m?.id ?? '').trim();
+          if (!id || targetProv.models.has(id)) continue;
+          const parsed = extractProxyEfforts(m);
+          targetProv.models.set(id, {
+            id,
+            name: String(m?.name || id),
+            efforts: parsed.efforts ?? [],
+            effortsKnown: parsed.supportsReasoning === false || Boolean(parsed.efforts?.length),
+            supportsReasoning: parsed.supportsReasoning,
+            contextWindow: Number(m?.context_window || m?.context_length) || null,
+            source: 'direct-live',
+            dshRegistered: false,
+          });
+        }
+      }
+    }
+
     for (const bot of bots) {
       const cfg = readJsonSafe(bot.configFile, {});
       const provId = String(cfg?.dsh?.provider || '').trim();
       const modelId = String(cfg?.dsh?.model || '').trim();
+      const isDirect = String(cfg?.runtime?.engine || '').toLowerCase() === 'direct';
       if (provId && modelId) {
-        // 对已在 settings.yaml 中声明的 provider，不把配置文件里残存的非法/错配模型反向注入可选目录。
-        if (settingsProviderIds.has(provId)) continue;
+        if (!isDirect && settingsProviderIds.has(provId)) continue;
         const p = ensureProv(provId, provId);
         if (!p.models.has(modelId)) {
           p.models.set(modelId, {
@@ -648,13 +681,16 @@ export function createFleetConsoleServer(options = {}) {
 
     const configuredProvider = String(liveModel?.provider ?? cfg?.dsh?.provider ?? '');
     const configuredModel = String(liveModel?.model ?? cfg?.dsh?.model ?? '');
+    const botRuntimeEngine = String(liveStatus?.runtimeEngine ?? cfg?.runtime?.engine ?? 'dsh').toLowerCase();
     const { providerMap: settingsProvMap, settingsProviderIds, settingsModelOwners } = loadSettingsProviders();
-    const configInvalid = Boolean(
-      configuredProvider
-      && configuredModel
-      && settingsProviderIds.has(configuredProvider)
-      && !settingsProvMap.get(configuredProvider)?.models.has(configuredModel)
-    );
+    const configInvalid = botRuntimeEngine === 'direct'
+      ? false
+      : Boolean(
+        configuredProvider
+        && configuredModel
+        && settingsProviderIds.has(configuredProvider)
+        && !settingsProvMap.get(configuredProvider)?.models.has(configuredModel)
+      );
     const suggestedProviders = configInvalid
       ? [...(settingsModelOwners.get(configuredModel) ?? [])].filter((p) => p !== configuredProvider)
       : [];
@@ -682,6 +718,7 @@ export function createFleetConsoleServer(options = {}) {
       online: portListening,
       pid: pidAlive ? lockPid : null,
       mode: liveStatus?.mode ?? null,
+      runtimeEngine: botRuntimeEngine,
       dshReady: liveStatus ? Boolean(liveStatus.dshReady) : null,
       snowlumaOnline,
       dsh: {
@@ -712,23 +749,37 @@ export function createFleetConsoleServer(options = {}) {
     };
   }
 
+  let dshProbeCache = { at: 0, result: null };
   async function buildOverview() {
-    const [dshDiscovered, proxyLive, ...botSummaries] = await Promise.all([
-      Promise.resolve().then(() => dshDiscovery()).catch(() => null),
+    const [proxyLive, ...botSummaries] = await Promise.all([
       proxyBaseUrl
         ? fetchJsonSafe(`${proxyBaseUrl.replace(/\/+$/, '')}/v1/models`, { timeoutMs: 2500 })
         : Promise.resolve({ ok: false }),
       ...bots.map(buildBotSummary),
     ]);
-    let dshPort = null;
-    if (dshDiscovered?.baseUrl) {
-      try { dshPort = Number(new URL(dshDiscovered.baseUrl).port) || null; } catch {}
+    const anyDshBot = botSummaries.some((b) => String(b?.runtimeEngine || 'dsh').toLowerCase() !== 'direct');
+    let dshDiscovered = null;
+    let dshListening = false;
+    if (anyDshBot) {
+      if (Date.now() - dshProbeCache.at > 30_000) {
+        dshProbeCache = {
+          at: Date.now(),
+          result: await Promise.resolve().then(() => dshDiscovery()).catch(() => null),
+        };
+      }
+      dshDiscovered = dshProbeCache.result;
+      let dshPort = null;
+      if (dshDiscovered?.baseUrl) {
+        try { dshPort = Number(new URL(dshDiscovered.baseUrl).port) || null; } catch {}
+      }
+      dshListening = dshPort ? await checkTcpPort('127.0.0.1', dshPort, 500) : false;
     }
-    const dshListening = dshPort ? await checkTcpPort('127.0.0.1', dshPort, 500) : false;
     return {
       now: Date.now(),
       infra: {
-        dsh: { online: dshListening, baseUrl: dshDiscovered?.baseUrl || null, source: dshDiscovered?.source || null },
+        dsh: anyDshBot
+          ? { online: dshListening, baseUrl: dshDiscovered?.baseUrl || null, source: dshDiscovered?.source || null }
+          : { online: false, baseUrl: null, source: 'direct-decoupled' },
         proxy: { configured: Boolean(proxyBaseUrl), online: Boolean(proxyLive.ok), baseUrl: proxyBaseUrl || null },
       },
       bots: botSummaries,
@@ -1150,7 +1201,20 @@ export function createFleetConsoleServer(options = {}) {
   };
 }
 
-const isEntrypoint = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+function isMainModule(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    const argvReal = fs.realpathSync(path.resolve(process.argv[1]));
+    const selfReal = fs.realpathSync(fileURLToPath(metaUrl));
+    return process.platform === 'win32'
+      ? argvReal.toLowerCase() === selfReal.toLowerCase()
+      : argvReal === selfReal;
+  } catch {
+    return pathToFileURL(path.resolve(process.argv[1])).href === metaUrl;
+  }
+}
+
+const isEntrypoint = isMainModule(import.meta.url);
 if (isEntrypoint) {
   const argv = process.argv.slice(2);
   const portIdx = argv.indexOf('--port');

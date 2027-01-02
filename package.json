@@ -1,7 +1,7 @@
 {
   "name": "qqbot-peer-fleet",
   "version": "0.1.0",
-  "description": "Slim open-source dual-bot social & active-memory shell for OneBot v11 (NapCat / Lagrange / LLOneBot / SnowLuma) + DSH",
+  "description": "Slim open-source, zero-Python dual-bot social & active-memory shell for OneBot v11 (NapCat / Lagrange / LLOneBot / SnowLuma) — direct OpenAI-compatible runtime or optional DSH",
   "homepage": "https://github.com/htw907877-alt/qqbot-peer-fleet",
   "repository": {
     "type": "git",
@@ -35,6 +35,7 @@
     "doctor": "node scripts/doctor.mjs",
     "token": "node scripts/copy-token.mjs",
     "setup:dsh": "node scripts/setup-dsh.mjs",
+    "switch:runtime": "node scripts/switch-runtime.mjs",
     "build:presets": "node scripts/build-agent-preset-patches.mjs",
     "check:presets": "node scripts/build-agent-preset-patches.mjs --check",
     "privacy-scan": "node scripts/privacy-scan.mjs",
@@ -46,7 +47,7 @@
     "test:smoke": "node --test scripts/test-smoke-e2e.mjs",
     "test:onebot": "node --test scripts/test-onebot-client.mjs",
     "test:memory": "node --test scripts/test-memory-v2.mjs scripts/test-active-memory.mjs scripts/test-offline-diary.mjs scripts/test-memosync.mjs scripts/test-basic-memory-slim.mjs",
-    "test:core": "node --test scripts/test-setup-dsh.mjs scripts/test-cli-onboarding.mjs scripts/test-privacy-scan.mjs scripts/test-onebot-client.mjs scripts/test-peer-coordination.mjs scripts/test-session-rollover.mjs scripts/test-cron-scheduler.mjs scripts/test-history-search.mjs scripts/test-vision-worker.mjs scripts/test-social-v2-integrity.mjs scripts/test-fleet-console.mjs scripts/test-memory-v2.mjs scripts/test-active-memory.mjs scripts/test-offline-diary.mjs scripts/test-memosync.mjs scripts/test-basic-memory-slim.mjs scripts/test-audit-security-mcp.mjs scripts/test-core-p1.mjs scripts/test-preset-prompt.mjs scripts/test-qq-model-view.mjs scripts/test-qq-preset-contract.mjs scripts/test-shared-session.mjs scripts/test-stall-guard.mjs scripts/test-token-usage.mjs scripts/test-mcp-slimming.mjs scripts/test-web-search-parser.mjs src/core/session-router.test.mjs src/core/text-tool-recovery.test.mjs && node scripts/test-sleep-timer.mjs && node scripts/test-agent-preset-patches.mjs && node scripts/test-stickers.mjs && node scripts/test-audit-bridge.mjs",
+    "test:core": "node --test scripts/test-direct-runtime.mjs scripts/test-native-memory-tools.mjs scripts/test-setup-dsh.mjs scripts/test-cli-onboarding.mjs scripts/test-privacy-scan.mjs scripts/test-onebot-client.mjs scripts/test-peer-coordination.mjs scripts/test-session-rollover.mjs scripts/test-cron-scheduler.mjs scripts/test-history-search.mjs scripts/test-vision-worker.mjs scripts/test-social-v2-integrity.mjs scripts/test-fleet-console.mjs scripts/test-memory-v2.mjs scripts/test-active-memory.mjs scripts/test-offline-diary.mjs scripts/test-memosync.mjs scripts/test-basic-memory-slim.mjs scripts/test-audit-security-mcp.mjs scripts/test-core-p1.mjs scripts/test-preset-prompt.mjs scripts/test-qq-model-view.mjs scripts/test-qq-preset-contract.mjs scripts/test-shared-session.mjs scripts/test-stall-guard.mjs scripts/test-token-usage.mjs scripts/test-mcp-slimming.mjs scripts/test-web-search-parser.mjs src/core/session-router.test.mjs src/core/text-tool-recovery.test.mjs && node scripts/test-sleep-timer.mjs && node scripts/test-agent-preset-patches.mjs && node scripts/test-stickers.mjs && node scripts/test-audit-bridge.mjs",
     "test": "npm run check:presets && npm run test:core"
   },
   "dependencies": {

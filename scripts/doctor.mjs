@@ -181,75 +181,123 @@ for (const b of bots) {
   }
 }
 
-// 4. DSH reachability & profile integration
-const skipDshDiscover = argv.includes('--skip-dsh-discover');
-const discovered = skipDshDiscover ? null : await discoverDshPort().catch(() => null);
-if (skipDshDiscover) {
-  push('dsh:server', 'warn', '已跳过 DSH 端口扫描（--skip-dsh-discover）');
-} else if (discovered?.baseUrl) {
-  push('dsh:server', 'ok', `DSH 服务在线（${discovered.baseUrl}，来源=${discovered.source}）`);
-} else {
-  push('dsh:server', 'warn', '未探测到运行中的 DSH 服务', '请启动 DeepSeek Harness 桌面端或确认端口配置');
-}
+// 4. Runtime engine checks (Direct vs DSH)
+const dshBots = bots.filter((b) => String(b.cfg.runtime?.engine || 'dsh').toLowerCase() !== 'direct');
+const directBots = bots.filter((b) => String(b.cfg.runtime?.engine || 'dsh').toLowerCase() === 'direct');
+const anyDsh = dshBots.length > 0;
 
-const pkgFile = path.join(dshHome, 'profiles', profile, 'package.json');
-const cordisFile = path.join(dshHome, 'profiles', profile, 'cordis.patch.yml');
-if (!fs.existsSync(pkgFile)) {
-  push('dsh:profile', 'warn', `未找到 DSH profile（${profile}）`, '运行 npm run setup:dsh 安装预设与插件');
-} else {
-  const pkg = readJsonSafe(pkgFile, {});
-  const bundles = Array.isArray(pkg?.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : [];
-  const missingBundles = EXPECTED_BUNDLES.filter((n) => !bundles.includes(n));
-  if (missingBundles.length > 0) {
-    push('dsh:bundles', 'warn', `DSH profile (${profile}) 缺少 bundle：${missingBundles.join(', ')}`, '运行 npm run setup:dsh 自动补齐');
-  } else {
-    push('dsh:bundles', 'ok', `DSH profile (${profile}) 已注册全部 4 个核心 bundle`);
-  }
-
-  if (fs.existsSync(cordisFile)) {
-    try {
-      const doc = loadDshYaml(fs.readFileSync(cordisFile, 'utf8'));
-      const mcp = (Array.isArray(doc) ? doc : []).flatMap((op) => (Array.isArray(op?.insert) ? op.insert : []));
-      const snow = mcp.find((e) => e?.id === 'mcp-snowluma');
-      const arg0 = String(snow?.config?.args?.[0] || '');
-      if (!snow) {
-        push('dsh:mcp', 'warn', 'cordis.patch.yml 缺少 mcp-snowluma', '运行 npm run setup:dsh');
-      } else if (arg0 && !arg0.toLowerCase().includes(path.basename(root).toLowerCase())) {
-        push('dsh:mcp', 'warn', `mcp-snowluma 当前指向其它目录：${arg0}`, '运行 npm run setup:dsh 切换到当前 peer-fleet 目录');
+if (directBots.length > 0) {
+  push('runtime:mode', 'ok', anyDsh
+    ? `混合运行模式（Direct=${directBots.length} / DSH=${dshBots.length}）`
+    : `全部 Bot 运行在 Direct 免 DSH 直连模式（${directBots.length} 个实例，零 Python 依赖）`);
+  for (const b of directBots) {
+    const baseUrl = String(b.cfg.runtime?.baseUrl || '').trim();
+    const envName = String(b.cfg.runtime?.apiKeyEnv || '').trim();
+    const hasKey = Boolean(String(b.cfg.runtime?.apiKey || '').trim())
+      || Boolean(envName && process.env[envName])
+      || Boolean(process.env.PEER_FLEET_LLM_API_KEY || process.env.OPENAI_API_KEY);
+    if (!baseUrl) {
+      push(`runtime:${b.id}:url`, 'fail', `${b.id} 为 Direct 模式但未配置 runtime.baseUrl`, '填入 OpenAI 兼容端点，如 https://api.deepseek.com/v1');
+      continue;
+    }
+    let parsedUrl = null;
+    try { parsedUrl = new URL(baseUrl); } catch {}
+    if (!parsedUrl || (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:')) {
+      push(`runtime:${b.id}:url`, 'fail', `${b.id} 的 runtime.baseUrl 非法：${baseUrl}`);
+      continue;
+    }
+    const loopback = isLoopbackUrl(baseUrl);
+    if (!loopback && parsedUrl.protocol === 'http:' && b.cfg.runtime?.allowInsecureHttp !== true) {
+      push(`runtime:${b.id}:url`, 'fail', `${b.id} 的 runtime.baseUrl 对非回环地址使用明文 HTTP`, '请改用 HTTPS 或显式设置 runtime.allowInsecureHttp=true');
+      continue;
+    }
+    if (loopback) {
+      const modelsUrl = `${baseUrl.replace(/\/+$/, '')}/models`;
+      const headers = hasKey ? { Authorization: `Bearer ${String(b.cfg.runtime?.apiKey || (envName ? process.env[envName] : '') || process.env.PEER_FLEET_LLM_API_KEY || process.env.OPENAI_API_KEY || '').trim()}` } : {};
+      const probe = await fetchJsonSafe(modelsUrl, { headers, timeoutMs: 1500 });
+      if (probe.ok || probe.status === 401 || probe.status === 404) {
+        push(`runtime:${b.id}:endpoint`, 'ok', `${b.id} Direct 回环端点可达（${parsedUrl.origin}）`);
       } else {
-        push('dsh:mcp', 'ok', `mcp-snowluma 已指向当前目录`);
+        push(`runtime:${b.id}:endpoint`, 'warn', `${b.id} Direct 回环端点暂不可达（${parsedUrl.origin}）`, '确认本地模型服务（如 Ollama / vLLM）已启动');
       }
-    } catch (err) {
-      push('dsh:mcp', 'warn', `解析 cordis.patch.yml 失败：${err?.message ?? err}`);
+    } else if (!hasKey) {
+      push(`runtime:${b.id}:key`, 'warn', `${b.id} 远程 Direct 端点尚未检测到 API Key（${envName || 'OPENAI_API_KEY'}）`, '设置对应环境变量或在本地 config.json 的 runtime.apiKey 中填写');
+    } else {
+      push(`runtime:${b.id}:endpoint`, 'ok', `${b.id} Direct 远程 HTTPS 端点已配置（${parsedUrl.origin}，API Key 已就绪）`);
     }
   }
 }
 
-// 5. Model registration check against settings.yaml
-const settingsFile = path.join(dshHome, 'settings.yaml');
-if (fs.existsSync(settingsFile) && bots.length > 0) {
-  let providers = {};
-  try {
-    const doc = yaml.load(fs.readFileSync(settingsFile, 'utf8'));
-    providers = doc?.['llm-pi-ai']?.providers || {};
-  } catch {}
-  for (const b of bots) {
-    const prov = String(b.cfg.dsh?.provider || '').trim();
-    const model = String(b.cfg.dsh?.model || '').trim();
-    if (!prov || !model) {
-      push(`model:${b.id}`, 'warn', `${b.id} 未设置 dsh.provider / dsh.model`);
-      continue;
-    }
-    const provObj = providers[prov];
-    if (!provObj) {
-      push(`model:${b.id}`, 'warn', `${b.id} 使用的 provider「${prov}」未在 settings.yaml 中找到（可能为内置渠道）`);
-      continue;
-    }
-    const registered = (provObj.models || []).some((m) => String(m?.id || '') === model);
-    if (registered) {
-      push(`model:${b.id}`, 'ok', `${b.id} 模型已注册：${prov}/${model}`);
+const skipDshDiscover = argv.includes('--skip-dsh-discover');
+if (anyDsh) {
+  const discovered = skipDshDiscover ? null : await discoverDshPort().catch(() => null);
+  if (skipDshDiscover) {
+    push('dsh:server', 'warn', '已跳过 DSH 端口扫描（--skip-dsh-discover）');
+  } else if (discovered?.baseUrl) {
+    push('dsh:server', 'ok', `DSH 服务在线（${discovered.baseUrl}，来源=${discovered.source}）`);
+  } else {
+    push('dsh:server', 'warn', '未探测到运行中的 DSH 服务', '请启动 DeepSeek Harness 桌面端或确认端口配置');
+  }
+
+  const pkgFile = path.join(dshHome, 'profiles', profile, 'package.json');
+  const cordisFile = path.join(dshHome, 'profiles', profile, 'cordis.patch.yml');
+  if (!fs.existsSync(pkgFile)) {
+    push('dsh:profile', 'warn', `未找到 DSH profile（${profile}）`, '运行 npm run setup:dsh 安装预设与插件');
+  } else {
+    const pkg = readJsonSafe(pkgFile, {});
+    const bundles = Array.isArray(pkg?.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : [];
+    const missingBundles = EXPECTED_BUNDLES.filter((n) => !bundles.includes(n));
+    if (missingBundles.length > 0) {
+      push('dsh:bundles', 'warn', `DSH profile (${profile}) 缺少 bundle：${missingBundles.join(', ')}`, '运行 npm run setup:dsh 自动补齐');
     } else {
-      push(`model:${b.id}`, 'warn', `${b.id} 模型 ${prov}/${model} 未在 settings.yaml 中找到`, '检查模型拼写或在 http://127.0.0.1:3202/ 下拉框重新选择');
+      push('dsh:bundles', 'ok', `DSH profile (${profile}) 已注册全部 4 个核心 bundle`);
+    }
+
+    if (fs.existsSync(cordisFile)) {
+      try {
+        const doc = loadDshYaml(fs.readFileSync(cordisFile, 'utf8'));
+        const mcp = (Array.isArray(doc) ? doc : []).flatMap((op) => (Array.isArray(op?.insert) ? op.insert : []));
+        const snow = mcp.find((e) => e?.id === 'mcp-snowluma');
+        const arg0 = String(snow?.config?.args?.[0] || '');
+        if (!snow) {
+          push('dsh:mcp', 'warn', 'cordis.patch.yml 缺少 mcp-snowluma', '运行 npm run setup:dsh');
+        } else if (arg0 && !arg0.toLowerCase().includes(path.basename(root).toLowerCase())) {
+          push('dsh:mcp', 'warn', `mcp-snowluma 当前指向其它目录：${arg0}`, '运行 npm run setup:dsh 切换到当前 peer-fleet 目录');
+        } else {
+          push('dsh:mcp', 'ok', `mcp-snowluma 已指向当前目录`);
+        }
+      } catch (err) {
+        push('dsh:mcp', 'warn', `解析 cordis.patch.yml 失败：${err?.message ?? err}`);
+      }
+    }
+  }
+
+  // 5. Model registration check against settings.yaml (DSH bots only)
+  const settingsFile = path.join(dshHome, 'settings.yaml');
+  if (fs.existsSync(settingsFile) && dshBots.length > 0) {
+    let providers = {};
+    try {
+      const doc = yaml.load(fs.readFileSync(settingsFile, 'utf8'));
+      providers = doc?.['llm-pi-ai']?.providers || {};
+    } catch {}
+    for (const b of dshBots) {
+      const prov = String(b.cfg.dsh?.provider || '').trim();
+      const model = String(b.cfg.dsh?.model || '').trim();
+      if (!prov || !model) {
+        push(`model:${b.id}`, 'warn', `${b.id} 未设置 dsh.provider / dsh.model`);
+        continue;
+      }
+      const provObj = providers[prov];
+      if (!provObj) {
+        push(`model:${b.id}`, 'warn', `${b.id} 使用的 provider「${prov}」未在 settings.yaml 中找到（可能为内置渠道）`);
+        continue;
+      }
+      const registered = (provObj.models || []).some((m) => String(m?.id || '') === model);
+      if (registered) {
+        push(`model:${b.id}`, 'ok', `${b.id} 模型已注册：${prov}/${model}`);
+      } else {
+        push(`model:${b.id}`, 'warn', `${b.id} 模型 ${prov}/${model} 未在 settings.yaml 中找到`, '检查模型拼写或在 http://127.0.0.1:3202/ 下拉框重新选择');
+      }
     }
   }
 }

@@ -502,3 +502,153 @@ test('smoke-e2e: dual real bridge.js + peer coordination + fleet-console.js work
     await rmDirWithRetry(tmpDir);
   }
 });
+
+test('smoke E2E (direct mode, zero DSH): dual bridges + peer coordination + Fleet Console', { timeout: 30000 }, async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-fleet-smoke-direct-'));
+  let mockOneBot = null;
+  let mockLlm = null;
+  let bot1Child = null;
+  let bot2Child = null;
+  let fleetServer = null;
+
+  try {
+    mockOneBot = await startMockOneBotServer();
+    mockLlm = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ data: [{ id: 'deepseek-chat', context_window: 128000 }] }));
+      });
+    });
+    await new Promise((r, j) => { mockLlm.once('error', j); mockLlm.listen(0, '127.0.0.1', r); });
+    const llmBaseUrl = `http://127.0.0.1:${mockLlm.address().port}/v1`;
+
+    const used = new Set();
+    const bot1Port = await getFreePort(used); used.add(bot1Port);
+    const bot2Port = await getFreePort(used); used.add(bot2Port);
+    const bot1Dir = path.join(tmpDir, 'bot1');
+    const bot2Dir = path.join(tmpDir, 'bot2');
+    const bot1State = path.join(bot1Dir, 'state');
+    const bot2State = path.join(bot2Dir, 'state');
+    const bot1CfgFile = path.join(bot1Dir, 'config.json');
+    const bot2CfgFile = path.join(bot2Dir, 'config.json');
+    const noSnowDir = path.join(tmpDir, 'no-snowluma');
+    fs.mkdirSync(bot1Dir, { recursive: true });
+    fs.mkdirSync(bot2Dir, { recursive: true });
+
+    const writeDirectCfg = (file, { consolePort, selfQQ, token, peer }) => {
+      fs.writeFileSync(file, JSON.stringify({
+        consolePort,
+        ownerQQ: '100000003',
+        runtime: { engine: 'direct', baseUrl: llmBaseUrl, nativeMemory: true },
+        snowluma: {
+          selfQQ,
+          wsUrl: `ws://127.0.0.1:${mockOneBot.port}`,
+          httpUrl: `http://127.0.0.1:${mockOneBot.port}`,
+          accessToken: token,
+          followDiscoveredEndpoint: false,
+          homeDir: noSnowDir,
+        },
+        dsh: { provider: 'openai', model: 'deepseek-chat', reasoningEffort: 'medium' },
+        allow: { private: [], groups: [], allowAllWhenEmpty: false },
+        socialV2: {
+          enabled: true,
+          sticker: { enabled: false },
+          wake: { preSleepWaitEnabled: false, preSleepWaitMs: 60000 },
+          peer,
+        },
+        memoryV2: { dir: path.join(tmpDir, `mem-${selfQQ}`, 'memory'), active: { enabled: false }, diary: { enabled: false }, rollover: { enabled: false } },
+      }, null, 2), 'utf8');
+    };
+
+    writeDirectCfg(bot1CfgFile, {
+      consolePort: bot1Port,
+      selfQQ: '100000001',
+      token: ONE_BOT_TOKEN_1,
+      peer: {
+        enabled: true, selfId: 'bot1', selfName: 'Bot-Alpha',
+        peerId: 'bot2', peerName: 'Bot-Beta', peerQQ: 100000002,
+        coordinatorUrl: `http://127.0.0.1:${bot1Port}`, peerApiUrl: `http://127.0.0.1:${bot2Port}`, secret: PEER_SECRET,
+      },
+    });
+    writeDirectCfg(bot2CfgFile, {
+      consolePort: bot2Port,
+      selfQQ: '100000002',
+      token: ONE_BOT_TOKEN_2,
+      peer: {
+        enabled: true, selfId: 'bot2', selfName: 'Bot-Beta',
+        peerId: 'bot1', peerName: 'Bot-Alpha', peerQQ: 100000001,
+        coordinatorUrl: `http://127.0.0.1:${bot1Port}`, peerApiUrl: `http://127.0.0.1:${bot1Port}`, secret: PEER_SECRET,
+      },
+    });
+
+    bot1Child = spawn(process.execPath, [path.join('src', 'bridge.js'), '--config', bot1CfgFile, '--state-dir', bot1State], {
+      cwd: REPO_ROOT, stdio: 'ignore', windowsHide: true,
+    });
+    bot2Child = spawn(process.execPath, [path.join('src', 'bridge.js'), '--config', bot2CfgFile, '--state-dir', bot2State], {
+      cwd: REPO_ROOT, stdio: 'ignore', windowsHide: true,
+    });
+
+    const waitReady = async (child, stateDir, port) => {
+      const tokFile = path.join(stateDir, 'console-token');
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        if (child.exitCode !== null) throw new Error(`direct bridge exited early: ${child.exitCode}`);
+        if (fs.existsSync(tokFile)) {
+          const tok = fs.readFileSync(tokFile, 'utf8').trim();
+          if (tok) {
+            const r = await fetchJson(`http://127.0.0.1:${port}/api/status`, { headers: { 'x-console-token': tok } }).catch(() => null);
+            if (r?.status === 200 && r.json?.dshReady === true && r.json?.snowluma?.connected === true) {
+              return { tok, status: r.json };
+            }
+          }
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      throw new Error(`direct bridge on :${port} did not become ready`);
+    };
+
+    const [r1, r2] = await Promise.all([
+      waitReady(bot1Child, bot1State, bot1Port),
+      waitReady(bot2Child, bot2State, bot2Port),
+    ]);
+    assert.equal(r1.status.runtimeEngine, 'direct');
+    assert.equal(r2.status.runtimeEngine, 'direct');
+    assert.equal(r1.status.runtimeReady, true);
+
+    const claim = await fetchJson(`http://127.0.0.1:${bot1Port}/api/peer/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-peer-secret': PEER_SECRET },
+      body: JSON.stringify({ key: 'group:200000001', messageId: 'direct-m1', selfQQ: 100000001, peerQQ: 100000002 }),
+    });
+    assert.equal(claim.status, 200);
+    assert.equal(claim.json?.ok, true);
+
+    fleetServer = createFleetConsoleServer({
+      root: REPO_ROOT,
+      workspaceRoot: tmpDir,
+      port: 0,
+      tokenFile: path.join(tmpDir, 'fleet-console-token'),
+      settingsPath: path.join(tmpDir, 'no-settings.yaml'),
+      proxyBaseUrl: '',
+      discoverDsh: async () => { throw new Error('should not scan DSH when all bots run direct'); },
+      bots: [
+        { id: 'bot1', name: 'Bot-Alpha', configFile: bot1CfgFile, stateDir: bot1State, bmDir: path.join(tmpDir, 'bm1') },
+        { id: 'bot2', name: 'Bot-Beta', configFile: bot2CfgFile, stateDir: bot2State, bmDir: path.join(tmpDir, 'bm2') },
+      ],
+    });
+    const fleetInfo = await fleetServer.start();
+    const overview = await fetchJson(`${fleetInfo.url}api/fleet/overview`, {
+      headers: { 'x-console-token': fleetInfo.token },
+    });
+    assert.equal(overview.status, 200);
+    assert.equal(overview.json?.infra?.dsh?.source, 'direct-decoupled');
+    assert.equal(overview.json.bots.every((b) => b.runtimeEngine === 'direct' && b.dshReady === true), true);
+  } finally {
+    await Promise.resolve(fleetServer?.close()).catch(() => {});
+    await Promise.all([stopChild(bot1Child), stopChild(bot2Child)]);
+    await Promise.resolve(mockOneBot?.close()).catch(() => {});
+    await new Promise((r) => (mockLlm ? mockLlm.close(() => r()) : r()));
+    await rmDirWithRetry(tmpDir);
+  }
+});

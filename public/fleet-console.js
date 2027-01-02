@@ -56,16 +56,17 @@ async function api(path, method = 'GET', body, retried = 0) {
 function renderInfra(infra) {
   const bar = document.getElementById('infraBar');
   if (!bar || !infra) return;
-  const items = [
-    { name: 'DSH', ok: infra.dsh?.online, tip: infra.dsh?.baseUrl || '未探测到' },
-  ];
+  const isDirectOnly = infra.dsh?.source === 'direct-decoupled';
+  const items = isDirectOnly
+    ? [{ name: '引擎', ok: true, label: 'Direct（免 DSH）', tip: '全部 Bot 运行在免 DSH 直连模式' }]
+    : [{ name: 'DSH', ok: infra.dsh?.online, tip: infra.dsh?.baseUrl || '未探测到' }];
   if (infra.proxy?.configured || infra.proxy?.online) {
     items.push({ name: 'Local Proxy', ok: infra.proxy?.online, tip: infra.proxy?.baseUrl || '' });
   }
   bar.innerHTML = items.map((it) => `
     <span class="pill" title="${esc(it.tip)}">
       <span class="dot ${it.ok ? 'ok' : 'err'}"></span>
-      ${esc(it.name)}：${it.ok ? '在线' : '离线'}
+      ${esc(it.name)}：${esc(it.label || (it.ok ? '在线' : '离线'))}
     </span>
   `).join('');
 }

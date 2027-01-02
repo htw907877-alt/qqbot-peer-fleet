@@ -1,4 +1,5 @@
 // Exercise MCP callbacks with a fake transport: no network, config or stdio server.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,12 +12,15 @@ function loadWebTools(safeFetch) {
   const tools = new Map();
   const source = fs.readFileSync(new URL('../src/mcp-web-search-safe.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '')
+    .replace(/^export \{[^}]*\};\r?\n?/gm, '')
+    .replace(/^export (?=(?:async )?function |const |let |class )/gm, '')
+    .replaceAll('fileURLToPath(import.meta.url)', "'/fixture/src/mcp-web-search-safe.js'")
     .replace('await server.connect(new StdioServerTransport());', 'server.connect(new StdioServerTransport());');
   class McpServer {
     tool(name, description, schema, callback) { tools.set(name, { schema, callback }); }
     connect() {}
   }
-  vm.runInNewContext(source, { safeFetch, McpServer, StdioServerTransport: class {}, z, URL, setTimeout, clearTimeout });
+  vm.runInNewContext(source, { safeFetch, McpServer, StdioServerTransport: class {}, z, URL, setTimeout, clearTimeout, fs, path, process });
   return async (name, arguments_) => {
     const tool = tools.get(name);
     return tool.callback(z.object(tool.schema).parse(arguments_));
@@ -61,7 +65,10 @@ function loadSnowlumaTools(fetchImpl, fixtureConfig = null) {
   // vm 里没有 ESM 的 import.meta，把模块顶部的 __dirname 推导整段替换成固定值。
   const source = fs.readFileSync(new URL('../src/mcp-snowluma-safe.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '')
+    .replace(/^export \{[^}]*\};\r?\n?/gm, '')
+    .replace(/^export (?=(?:async )?function |const |let |class )/gm, '')
     .replace("const __dirname = path.dirname(fileURLToPath(import.meta.url));", "const __dirname = '/fixture/src';")
+    .replaceAll('fileURLToPath(import.meta.url)', "'/fixture/src/mcp-snowluma-safe.js'")
     .replace('await server.connect(new StdioServerTransport());', 'server.connect(new StdioServerTransport());');
   class McpServer {
     constructor() { this.tool = (name, description, schema, callback) => tools.set(name, { schema, callback }); }
@@ -77,6 +84,7 @@ function loadSnowlumaTools(fetchImpl, fixtureConfig = null) {
     },
   };
   vm.runInNewContext(source, {
+    AsyncLocalStorage,
     McpServer,
     StdioServerTransport: class {},
     z,

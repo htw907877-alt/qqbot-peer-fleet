@@ -8,6 +8,7 @@
 // - 所有调用走 OneBot HTTP API（httpUrl + accessToken）。
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -146,6 +147,13 @@ function readConsoleToken() {
   }
 }
 
+const callSignalStorage = new AsyncLocalStorage();
+
+/** Bind an external AbortSignal for in-process MCP tool calls so cancellation interrupts long waits. */
+export function runWithCallSignal(signal, fn) {
+  return callSignalStorage.run(signal || null, fn);
+}
+
 async function agentApi(path, init = {}) {
   const timeoutMs = init.timeoutMs || 15000;
   const { timeoutMs: _omit, ...rest } = init;
@@ -162,7 +170,12 @@ async function agentApi(path, init = {}) {
   // 令牌本身仍然只在真有时才发：/api/status 的模式探测（legacyReadToolAllowed）本来就是
   // 无令牌调用，桥接对它单独放行并按最小对象返回。
   headers['x-agent-call'] = '1';
-  const res = await fetch(`${agentApiBase()}${path}`, { ...rest, headers, signal: AbortSignal.timeout(timeoutMs) });
+  const callerSignal = rest.signal || callSignalStorage.getStore() || null;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const combinedSignal = callerSignal && typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([timeoutSignal, callerSignal])
+    : (callerSignal || timeoutSignal);
+  const res = await fetch(`${agentApiBase()}${path}`, { ...rest, headers, signal: combinedSignal });
   let body = null;
   try { body = await res.json(); } catch { body = null; }
   if (!res.ok) {
@@ -1402,4 +1415,20 @@ if (cfg.socialV2?.tools?.getForwardMsg !== false) {
   );
 }
 
-await server.connect(new StdioServerTransport());
+export { server as snowlumaMcpServer };
+
+const isMainSnowluma = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    const argvReal = fs.realpathSync(path.resolve(process.argv[1]));
+    const selfReal = fs.realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === 'win32'
+      ? argvReal.toLowerCase() === selfReal.toLowerCase()
+      : argvReal === selfReal;
+  } catch {
+    return path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
+  }
+})();
+if (isMainSnowluma) {
+  await server.connect(new StdioServerTransport());
+}

@@ -253,3 +253,104 @@ test('onboarding CLI: init-wizard, doctor, copy-token, and fleet-up --smoke-exit
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('onboarding CLI (direct mode): init-wizard, doctor, and fleet-up --smoke-exit work with zero DSH', { timeout: 60000 }, async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-fleet-onboard-direct-'));
+  let oneBotSrv1 = null;
+  let oneBotSrv2 = null;
+  let oneBotWss1 = null;
+  let oneBotWss2 = null;
+  let llmSrv = null;
+
+  try {
+    const makeMockOneBot = async (uid, nick) => {
+      const srv = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ status: 'ok', retcode: 0, data: { user_id: uid, nickname: nick, online: true, good: true } }));
+        });
+      });
+      const wss = new WebSocketServer({ server: srv });
+      wss.on('connection', (ws) => {
+        ws.on('message', (raw) => {
+          let msg;
+          try { msg = JSON.parse(raw.toString('utf8')); } catch { return; }
+          const data = msg?.action === 'get_login_info' ? { user_id: uid, nickname: nick } : { online: true, good: true };
+          ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: msg?.echo }));
+        });
+      });
+      await new Promise((r, j) => { srv.once('error', j); srv.listen(0, '127.0.0.1', r); });
+      return { srv, wss, port: srv.address().port };
+    };
+
+    const ob1 = await makeMockOneBot(100000001, 'DirectAlpha');
+    const ob2 = await makeMockOneBot(100000002, 'DirectBeta');
+    oneBotSrv1 = ob1.srv; oneBotWss1 = ob1.wss;
+    oneBotSrv2 = ob2.srv; oneBotWss2 = ob2.wss;
+
+    llmSrv = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ data: [{ id: 'deepseek-chat', context_window: 128000 }] }));
+      });
+    });
+    await new Promise((r, j) => { llmSrv.once('error', j); llmSrv.listen(0, '127.0.0.1', r); });
+    const llmBase = `http://127.0.0.1:${llmSrv.address().port}/v1`;
+
+    const initRes = await runNodeAsync([
+      path.join('scripts', 'init-wizard.mjs'),
+      '--non-interactive',
+      '--out-root', tmpDir,
+      '--engine=direct',
+      `--base-url=${llmBase}`,
+      '--dual=true',
+      '--owner=100000003',
+      '--group=200000001',
+      '--bot1-qq=100000001',
+      '--bot2-qq=100000002',
+      '--model1=openai/deepseek-chat',
+      '--model2=openai/deepseek-chat',
+      `--onebot1-http=http://127.0.0.1:${ob1.port}`,
+      `--onebot1-ws=ws://127.0.0.1:${ob1.port}`,
+      `--onebot2-http=http://127.0.0.1:${ob2.port}`,
+      `--onebot2-ws=ws://127.0.0.1:${ob2.port}`,
+      '--force',
+    ], { cwd: REPO_ROOT, timeout: 15000 });
+    assert.equal(initRes.status, 0, `direct init-wizard failed:\n${initRes.stdout}\n${initRes.stderr}`);
+
+    const c1 = JSON.parse(fs.readFileSync(path.join(tmpDir, 'config.json'), 'utf8'));
+    const c2 = JSON.parse(fs.readFileSync(path.join(tmpDir, 'bots', 'bot2', 'config.json'), 'utf8'));
+    assert.equal(c1.runtime.engine, 'direct');
+    assert.equal(c1.runtime.baseUrl, llmBase);
+    assert.equal(c2.runtime.engine, 'direct');
+
+    const docRes = await runNodeAsync([
+      path.join('scripts', 'doctor.mjs'),
+      '--root', tmpDir,
+      '--json',
+    ], { cwd: REPO_ROOT, timeout: 15000 });
+    assert.equal(docRes.status, 0, `direct doctor failed:\n${docRes.stdout}\n${docRes.stderr}`);
+    const docJson = JSON.parse(docRes.stdout);
+    assert.equal(docJson.ok, true);
+    assert.equal(docJson.items.find((i) => i.id === 'runtime:mode')?.status, 'ok');
+    assert.equal(docJson.items.find((i) => i.id === 'runtime:bot1:endpoint')?.status, 'ok');
+    assert.equal(docJson.items.find((i) => i.id === 'dsh:server'), undefined);
+
+    // switch-runtime toggles bot1 -> dsh cleanly without touching real files
+    const swRes = await runNodeAsync([
+      path.join('scripts', 'switch-runtime.mjs'),
+      '--root', tmpDir,
+      '--bot', 'bot1',
+      '--engine', 'dsh',
+      '--skip-consolidate',
+    ], { cwd: REPO_ROOT, timeout: 10000 });
+    assert.equal(swRes.status, 0, `switch-runtime failed:\n${swRes.stdout}\n${swRes.stderr}`);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(tmpDir, 'config.json'), 'utf8')).runtime.engine, 'dsh');
+  } finally {
+    await Promise.all([closeWss(oneBotWss1), closeWss(oneBotWss2)]);
+    await Promise.all([closeServer(oneBotSrv1), closeServer(oneBotSrv2), closeServer(llmSrv)]);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

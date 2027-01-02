@@ -4,7 +4,7 @@
 
 **让两个 AI 像群友一样在 QQ 群里协同接话、互不抢麦、记人不被改名骗。**
 
-面向标准 **OneBot v11**（NapCat / Lagrange / LLOneBot / SnowLuma）与 **DeepSeek Harness (DSH)** 的开源双 Bot 社交与主动记忆框架
+面向标准 **OneBot v11**（NapCat / Lagrange / LLOneBot / SnowLuma）的**免 DSH、零 Python、纯 Node.js** 开源双 Bot 社交与主动记忆框架（同时支持任意 OpenAI 兼容 API 直连与可选 DSH 双轨切换）
 
 简体中文 | [English](./README.en.md)
 
@@ -55,6 +55,7 @@
 | **长期记忆与防冒充** | 只存聊天昵称文本，群友改名成管理员即可套话或污染记忆 | 源头强绑真实 `userId` / `isOwner` / `isPeerBot` + 6 道确定性代码闸门维护三件套记忆 |
 | **长会话成本与上下文** | 上下文越滚越贵，手动清空对话又丢失近期约定与待办 | 空闲期先排干提纯并校验近况卡非空，再执行软换新，保留待办、闹钟与线索 |
 | **运维与模型热切** | 换模型、调思考强度通常要改配置并重启进程，掉线断流 | Fleet Console（`:3202`）一键在线热切模型与降级链、回滚记忆快照、管理周期日程 |
+| **部署依赖与门槛** | 常强依赖特定桌面宿主或重型 Python 向量库 | **免 DSH / 零 Python**：任意 OpenAI 兼容 API + 内置 `node:sqlite` FTS5 即可独立运行（也可双轨切回 DSH） |
 | **上手试玩门槛** | 必须先登录小号、配好协议端与大模型 Key 才能看到界面 | 内置 `npm run demo:local`，30 秒免 QQ / 免 DSH 拉起完整 3 控制台本地沙箱 |
 
 ---
@@ -74,28 +75,35 @@ npm run demo:local
 
 ---
 
-## 真实部署指南（4 步极简版）
+## 真实部署指南（3 步免 DSH 直连版）
 
 前提条件：
-- Node.js `>= 22.13`
+- Node.js `>= 22.13`（内置 `node:sqlite` FTS5，**无需 Python**）
+- 任意 OpenAI 兼容 API（DeepSeek / OpenAI / Ollama / vLLM 等），**无需安装 DSH**
 - 已登录测试小号并开启 HTTP + 正向 WS 的 OneBot v11 协议端（NapCat / Lagrange / LLOneBot / SnowLuma）；双 Bot 请分配独立端口（如 Bot 1：`3000`/`3001`，Bot 2：`3002`/`3003`）
-- 已运行的 DeepSeek Harness（DSH）
 
 ```bash
-npm install        # 1. 安装依赖
-npm run init       # 2. 问答式生成配置（支持 OneBot 自定义地址/令牌、自动探测 DSH 与 SnowLuma）
-npm run setup:dsh  # 3. 挂载 DSH 预设与插件（自动备份，支持 --restore 一键还原）
-npm run up         # 4. 单终端一键拉起 Bot 1 + Bot 2 + 总控台（Ctrl+C 优雅停止全部）
+npm install        # 1. 安装依赖（零 Python / 零专有 SDK）
+npm run init       # 2. 问答式生成配置（默认 Direct 免 DSH 模式，支持自定义 API Base URL / 环境变量）
+npm run up         # 3. 单终端一键拉起 Bot 1 + Bot 2 + 总控台（Ctrl+C 优雅停止全部）
+```
+
+如需同时使用 **DeepSeek Harness (DSH)**，可在向导中选择 `DSH 模式`，或随时运行双轨切换命令：
+
+```bash
+npm run setup:dsh                                       # 可选：挂载 DSH 预设与插件（自动备份，支持 --restore）
+npm run switch:runtime -- --bot bot1 --engine direct    # 或切换为 dsh（支持 --restart 优雅重启）
 ```
 
 常用运维命令：
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm run doctor` | 1 秒只读体检 6 层状态（Node / 配置对称性 / 端口冲突 / OneBot / DSH / Utility LLM） |
+| `npm run doctor` | 1 秒只读体检（Direct 模式自动跳过 DSH 扫描，直检 API 端点与 OneBot） |
 | `npm run token` | 一键复制总控制台令牌到剪贴板（加 `-- --bot1` 或 `-- --bot2` 复制单 Bot 令牌） |
 | `npm run sync:snowluma` | SnowLuma 用户重新同步端口与令牌（自动拦截双号撞端口） |
-| `npm run setup:dsh -- --restore` | 一键还原 `setup:dsh` 修改前的 `~/.dsh/profiles/<profile>` |
+| `npm run switch:runtime -- --bot bot1 --engine direct` | 在 Direct 直连与 DSH 模式之间跨平台安全切换（自动软换新交接） |
+| `npm run setup:dsh -- --restore` | 可选：一键还原 `setup:dsh` 修改前的 `~/.dsh/profiles/<profile>` |
 
 <details>
 <summary>进阶：手工配置字段参考</summary>
@@ -143,6 +151,8 @@ flowchart LR
 
 ### 核心模块与实现亮点
 
+- **免 DSH 直连运行引擎（`src/runtime/direct-runtime.js` + `src/runtime/tool-registry.js`）**：实现与 DSH 完全同构的 18 项 `RuntimeAdapter` 契约，支持任意 OpenAI 兼容端点；进程内 `InMemoryTransport` 零开销直连 `mcp-snowluma-safe` / `mcp-web-search-safe`；冻结静态前缀与排序后 `tools[]` 守住缓存；按模型 `contextWindow` 动态缩放紧急硬换新阈值，支持 400 视觉拒收自动剥图重试与悬空 `tool_calls` 崩溃自愈。
+- **纯 Node.js 记忆检索工具引擎（`src/runtime/native-memory-tools.js` + `src/runtime/memosync-bridge.js`）**：基于 Node 内置 `node:sqlite` + FTS5（CJK Bigram + 短词整词），完整提供 5 个笔记工具、6 种 `edit_note` 局部编辑、`expected_checksum` 乐观锁与原子写盘，零 Python 子进程冷启开销。
 - **通用 OneBot v11 客户端（`src/onebot-client.js`）**：纯 `ws` 实现的轻量正向 WebSocket 客户端，零专有 SDK 绑定。
 - **双 Bot 同群协同（`src/peer-coordination.js`）**：单点 `@` 优先、共享裁判抽签、先后手交棒、互聊熔断 + 30 分钟空闲冷却、准点闹钟豁免。
 - **二代拟人社交状态机（`src/social-v2.js`）**：未读水位线（`readThroughSeq`）、入站合批、自主潜水/接话、引用归属识别与拟人分条节奏。

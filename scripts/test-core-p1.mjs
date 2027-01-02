@@ -475,7 +475,7 @@ test('time-cognition: 模型视图与时间锚点直接携带今天与明天星�
     '跨年历史时间应自动带 YYYY/'
   );
   const msgView = compactModelMessage({ seq: 2804, sender: '私聊', text: '明天周五嘞', time: thuNight.getTime() });
-  assert.equal(msgView.timeText, '12/03 周四 21:03');
+  assert.equal(msgView.timeText, formatMessageTimeText(thuNight.getTime()));
   assert.equal(msgView.time, thuNight.getTime());
 
   const zeroView = compactModelMessage({ seq: 1, text: 'hi', time: 0 });

@@ -18,6 +18,10 @@ import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport,
 import { fileURLToPath } from 'node:url';
 import { OneBotWebSocketClient as SnowLumaWebSocketClient, text } from './onebot-client.js';
 import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from './dsh-client.js';
+import { resolveRuntimeEngine, createDshRuntimeAdapter } from './runtime/dsh-adapter.js';
+import { createDirectRuntimeAdapter } from './runtime/direct-runtime.js';
+import { createMemosyncBridge } from './runtime/memosync-bridge.js';
+import { createToolRegistry } from './runtime/tool-registry.js';
 // DSH 端口自动发现：DSH 桌面版 Web 端口是随机分配的（无 --port、无配置项），
 // 重启后会变；写死 baseUrl 会导致桥接永久失联且不报错。详见该文件头注释。
 import { discoverDshPort } from './dsh-port-discovery.js';
@@ -544,7 +548,7 @@ function normalizeReasoningEffort(value) {
 // [2026-10-22] 按 provider 覆盖思考强度。
 //
 // 为什么需要：不同 provider 的档位词汇并不相同。DeepSeek 系用 low/high/max，
-// Gemini4 系用 low/medium/high/xhigh，而 codearts 用布尔语义的 'on'/'off'。
+// Gemini4 系用 low/medium/high/xhigh，而 toggle-provider 用布尔语义的 'on'/'off'。
 const PROVIDER_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max', 'on', 'off'];
 function normalizeProviderEffort(value) {
   const v = String(value ?? '').trim().toLowerCase();
@@ -653,6 +657,10 @@ function loadConfig() {
       // 是否允许把 DSH launch token 发往非回环地址（默认 false：那是进程启动凭据）
       allowRemote: false,
       ...(file.dsh ?? {})
+    },
+    runtime: {
+      engine: 'dsh',
+      ...(file.runtime ?? {})
     },
     snowluma: { wsUrl: 'ws://127.0.0.1:3001', accessToken: '', ...(file.snowluma ?? {}) },
     // 空 => 每个会话在 state/agents/<key> 下建独立工作目录
@@ -1006,6 +1014,7 @@ function loadConfig() {
 }
 
 // ── 状态持久化（QQ 会话 ↔ DSH 会话映射） ─────────────────────────────────────
+let activeRuntimeClose = null;
 let state = { sessions: {} };
 // sessions.json 读不动/读坏时必须**大声失败**，不能静默回落成空映射：
 // 那会让每个 QQ 会话都拿到一个全新的 DSH 会话（上下文全丢），而紧接着的
@@ -1860,6 +1869,7 @@ async function main() {
   }
 
   async function runSlangExtraction(key) {
+    if (runtimeEngine === 'direct') return;
     if (cfg.slang?.enabled === false) return;
     if (!dshReady) return;
     const messages = slangWindows.get(key) ?? [];
@@ -2096,12 +2106,20 @@ async function main() {
   // 它**仅用于测试**，不进 config.example.json。
   //
   // 注意：若用户显式配了**非本机**地址（远程 DSH），绝不自动改写。
+  const botId = String(
+    cfg.botId
+    || (/bots[/\\](?:bot2|gemini)/i.test(CONFIG_FILE) || String(cfg.agentPreset ?? '').includes('gemini') ? 'bot2' : '')
+    || 'bot1'
+  ).trim() || 'bot1';
+  const runtimeEngine = resolveRuntimeEngine(cfg);
+  const memoryV2Dir = resolveMemoryV2Dir({ rootDir: ROOT, configFile: CONFIG_FILE, cfg, botId });
+
   function dshPortHints() {
     const raw = cfg.dsh?.portHints;
     const list = Array.isArray(raw) ? raw.map(Number).filter((p) => Number.isFinite(p) && p > 0) : [];
     return list.length ? list : DSH_PORT_HINTS;
   }
-  if (cfg.dsh.autoDiscoverPort !== false && cfg.dsh.skipStartupPortDiscovery !== true) {
+  if (runtimeEngine === 'dsh' && cfg.dsh.autoDiscoverPort !== false && cfg.dsh.skipStartupPortDiscovery !== true) {
     try {
       const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/i.test(String(cfg.dsh.baseUrl ?? ''));
       if (isLoopback) {
@@ -2126,15 +2144,55 @@ async function main() {
     }
   }
 
-  const api = new NodeApiClient(cfg.dsh.baseUrl, undefined, {
-    token: cfg.dsh.authToken,
-    // true=用户在 config.json 里显式填的；false=从日志猜的。猜来的不优先于离线铸造。
-    tokenExplicit: cfg.dsh.authTokenExplicit === true,
-    header: cfg.dsh.authHeader,
-    prefix: cfg.dsh.authPrefix,
-    // 默认只允许把 launch token 交给回环地址；远程 DSH 需要显式 opt-in（见 dsh-client.ensureAuth）。
-    allowRemote: cfg.dsh.allowRemote === true
-  });
+  let api;
+  if (runtimeEngine === 'direct') {
+    const workspaceRoot = path.resolve(ROOT, '..');
+    const bmDataRoot = path.dirname(memoryV2Dir);
+    const diaryDirForRecall = String(cfg.memoryV2?.diary?.dirName || (botId === 'bot2' || botId === 'gemini' ? 'bot2-diary' : 'bot1-diary')).trim();
+    const memosyncBridge = createMemosyncBridge({
+      memoryDir: memoryV2Dir,
+      recallDirs: [path.join(bmDataRoot, 'notes'), path.join(bmDataRoot, diaryDirForRecall)],
+      hitsFile: path.join(bmDataRoot, botId === 'bot2' || botId === 'gemini' ? 'memory-hits-bot2.json' : 'memory-hits-bot1.json'),
+      backupRoot: path.join(STATE_DIR, 'backups', 'memory-secret-sweep'),
+      getKnownTokens: () => [...KNOWN_AGENT_TOKENS],
+      log: (...args) => log(...args),
+    });
+    const toolRegistry = await createToolRegistry({
+      cfg,
+      botId,
+      configFile: CONFIG_FILE,
+      stateDir: STATE_DIR,
+      workspaceRoot,
+      bmDataDir: bmDataRoot,
+      log: (...args) => log(...args),
+    });
+    api = createDirectRuntimeAdapter({
+      cfg,
+      botId,
+      rootDir: ROOT,
+      stateDir: STATE_DIR,
+      toolRegistry,
+      memosyncBridge,
+      onEmergencyRollover: (sid, info) => handleEmergencyRollover(sid, info),
+      log: (...args) => log(...args),
+    });
+    activeRuntimeClose = () => api.close?.();
+    log(`🚀 运行期引擎：direct（已脱离 DSH，直连 ${api.baseUrl}，注册 ${toolRegistry.toolNames.length} 个冻结工具）`);
+  } else {
+    api = createDshRuntimeAdapter({
+      baseUrl: cfg.dsh.baseUrl,
+      auth: {
+        token: cfg.dsh.authToken,
+        // true=用户在 config.json 里显式填的；false=从日志猜的。猜来的不优先于离线铸造。
+        tokenExplicit: cfg.dsh.authTokenExplicit === true,
+        header: cfg.dsh.authHeader,
+        prefix: cfg.dsh.authPrefix,
+        // 默认只允许把 launch token 交给回环地址；远程 DSH 需要显式 opt-in（见 dsh-client.ensureAuth）。
+        allowRemote: cfg.dsh.allowRemote === true
+      }
+    });
+    activeRuntimeClose = () => api.close?.();
+  }
   // DSH 的模型目录 RPC：0.1.5 是 `session/modelCatalog`。**不能走基类门面**
   // `api.sessions.modelCatalog` —— 桥接钉住的 `@deepseek-ai/dsh-host-apiproxy@0.1.1-rc.2`
   // 的 sessions 门面里根本没有这个方法（只有 `models` → 已下线的 `session/models`），
@@ -2282,11 +2340,6 @@ function isStallRetryExempt(key) {
   // ── Token 用量账本（控制台「令牌与花费」） ───────────────────────────────
   // 权威总量取 DSH 的 tokenUsage 投影（整条会话日志累计，含桥接启动前的历史），
   // 逐轮明细由 assistant/message 的 usage 折叠而来；花费在读取时按价目表折算。
-  const botId = String(
-    cfg.botId
-    || (/bots[/\\]gemini/i.test(CONFIG_FILE) || String(cfg.agentPreset ?? '').includes('gemini') ? 'gemini' : '')
-    || 'whale'
-  ).trim() || 'whale';
   const presetCharsCache = new Map();
   function currentPersonaChars() {
     const presetName = modePreset('', currentMode, cfg);
@@ -2306,7 +2359,6 @@ function isStallRetryExempt(key) {
   }
 
   const priceTable = resolvePriceTable(cfg.pricing);
-  const memoryV2Dir = resolveMemoryV2Dir({ rootDir: ROOT, configFile: CONFIG_FILE, cfg, botId });
   const memoryRawLogger = createMemoryRawLogger({
     memoryDir: memoryV2Dir,
     redact: (s) => redactKnownTokensOnly(s),
@@ -2370,7 +2422,9 @@ function isStallRetryExempt(key) {
     log: (...args) => log(...args)
   });
   const sessionRollover = createSessionRollover({
-    config: cfg.memoryV2?.rollover ?? {},
+    config: runtimeEngine === 'direct'
+      ? { enabled: true, ...(cfg.memoryV2?.rollover ?? {}) }
+      : (cfg.memoryV2?.rollover ?? {}),
     getActiveSessions: () => {
       const grouped = Object.create(null);
       for (const [k, sid] of Object.entries(state.sessions || {})) {
@@ -2590,7 +2644,11 @@ function isStallRetryExempt(key) {
   const DSH_REDISCOVER_BACKOFF = [0, 5_000, 15_000, 30_000, 60_000];
   let dshRediscoverMisses = 0;
   let snowlumaWatchStarted = false; // SnowLuma 上游健康探测只启动一次（见 startSnowlumaWatch）
-  let currentMode = 'chat'; // chat | closed-agent | reserved（仿真模式，由 DSH settings / state/mode.json 驱动）
+  // direct 引擎启动时直接从 state/mode.json 同步初始模式，避免启动瞬间被 chat 默认值误拦。
+  const initialLocalMode = runtimeEngine === 'direct'
+    ? (normalizeModeInput(readJsonSafe(path.join(STATE_DIR, 'mode.json'), null)?.mode) || 'reserved2')
+    : 'chat';
+  let currentMode = initialLocalMode; // chat | closed-agent | reserved | reserved2（由 DSH settings / state/mode.json 驱动）
   let lastMode = currentMode;
   // closed-agent 模式使用的 DSH agent preset：留空表示「用 DSH 自己声明的默认 preset」。
   // 旧版本这里硬编码 'router-standard'，但 DSH 0.1.5 已移除该 preset，硬编码会导致
@@ -2977,6 +3035,63 @@ function isStallRetryExempt(key) {
     return { oldSessionId, affectedKeys };
   }
 
+  // 直连引擎达到动态硬阈值或遭遇 context_overflow 400 时触发紧急硬换新自救。
+  const emergencyRolloverInFlight = new Set();
+  function handleEmergencyRollover(sessionId, info = {}) {
+    if (!sessionId || emergencyRolloverInFlight.has(sessionId)) return;
+    emergencyRolloverInFlight.add(sessionId);
+    void (async () => {
+      try {
+        const affected = keysSharingSession(sessionId);
+        if (!affected.length) return;
+        log(`🚨 [direct-runtime] 触发紧急硬换新 ${sessionId}（reason=${info.reason || '?'}，promptTokens=${info.promptTokens || 0}，涉及 ${affected.join(', ')}）`);
+        try {
+          await Promise.race([
+            activeMemory.consolidateNow({ force: true }),
+            new Promise((r) => setTimeout(r, 8000)),
+          ]);
+        } catch {}
+        softRolloverSessionMapping(affected[0]);
+        stopRetiredSessionWork(sessionId, affected[0]);
+        if (info.reason === 'context_overflow_400') {
+          setTimeout(() => {
+            try { scheduleWakeV2(affected[0], 'fallbackRetry'); } catch {}
+          }, 2000)?.unref?.();
+        }
+      } catch (err) {
+        log(`⚠️ 紧急硬换新异常 ${sessionId}: ${err?.message ?? err}`);
+      } finally {
+        emergencyRolloverInFlight.delete(sessionId);
+      }
+    })();
+  }
+
+  // 检测 direct <-> dsh 运行期引擎切换并自动执行软换新余温交接，消除回滚断页与陈旧会话残留。
+  function reconcileRuntimeEngineSwitch() {
+    const prevEngine = typeof state.runtimeEngine === 'string' ? state.runtimeEngine : '';
+    const entries = Object.entries(state.sessions || {});
+    const hasCrossEngineSessions = entries.some(([, sid]) => {
+      if (!sid) return false;
+      const isDirectSid = String(sid).startsWith('direct-');
+      return (runtimeEngine === 'direct' && !isDirectSid) || (runtimeEngine === 'dsh' && isDirectSid);
+    });
+    if ((prevEngine && prevEngine !== runtimeEngine) || hasCrossEngineSessions) {
+      const rolled = new Set();
+      for (const [k, sid] of entries) {
+        if (!sid || rolled.has(sid)) continue;
+        rolled.add(sid);
+        softRolloverSessionMapping(k);
+      }
+      if (rolled.size > 0) {
+        log(`🔁 检测到运行期引擎切换（${prevEngine || 'unknown'} → ${runtimeEngine}），已对 ${rolled.size} 个旧会话执行软换新余温交接`);
+      }
+    }
+    if (state.runtimeEngine !== runtimeEngine) {
+      state.runtimeEngine = runtimeEngine;
+      saveState();
+    }
+  }
+
   function reconcileSessionPolicies() {
     // DSH preset 清单未知时**绝不能**做退役判定。
     //
@@ -3090,6 +3205,9 @@ function isStallRetryExempt(key) {
     if (!wasReady || dshPresetIds.length === 0) {
       try { await refreshPresetList(); } catch { /* preset 清单拉取失败不阻塞就绪 */ }
     }
+    if (!wasReady) {
+      reconcileRuntimeEngineSwitch();
+    }
     reconcileSessionPolicies();
 
     if (wasReady) {
@@ -3165,7 +3283,7 @@ function isStallRetryExempt(key) {
     // 于是桥接**永远**连不回去 —— 必须主动重新发现端口并改掉 api.baseUrl。
     //
     // 门槛：连续失败 ≥3 次（≈15 秒）才触发；之后按阶梯退避，见 DSH_REDISCOVER_BACKOFF。
-    if (!ok && cfg.dsh?.autoDiscoverPort !== false) {
+    if (!ok && runtimeEngine === 'dsh' && cfg.dsh?.autoDiscoverPort !== false) {
       dshFailStreak += 1;
       const now = Date.now();
       const backoff = DSH_REDISCOVER_BACKOFF[
@@ -3427,6 +3545,8 @@ function isStallRetryExempt(key) {
       TOOL_LOG_FILE,
       VALID_MODES,
       acknowledgeMessagesV2,
+      onRuntimeClose: () => { try { activeRuntimeClose?.(); } catch {} },
+      runtimeEngine,
       activeWaits,
       allowSlangSubmit,
       allowed,
@@ -4433,9 +4553,9 @@ function isStallRetryExempt(key) {
     for (let round = 0; round < 2; round += 1) {
       const provider = String(cfg.dsh?.provider || 'deepseek-official');
       const model = String(cfg.dsh?.model || 'deepseek-flash');
-      // [2026-10-22] 按 provider 取 effort：codearts 必须用 'on'（它拒绝 high），
+      // [2026-10-22] 按 provider 取 effort：toggle-provider 必须用 'on'（它拒绝 high），
       // 其余通道用全局档位（high）。注意 provider 是每轮循环重新读取的，
-      // 所以降级换通道时 effort 会自动跟着换，不会把 codearts 的 on 带给别人。
+      // 所以降级换通道时 effort 会自动跟着换，不会把 toggle-provider 的 on 带给别人。
       const effort = effortForProviderV2(cfg, provider);
       let roundError = null;
       for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -7846,12 +7966,14 @@ function isStallRetryExempt(key) {
 
 process.on('SIGINT', () => {
   log('退出中…');
+  try { activeRuntimeClose?.(); } catch {}
   try { flushSocialV2State(); } catch {}
   saveState();
   releaseLock();
   process.exit(0);
 });
 process.on('SIGTERM', () => {
+  try { activeRuntimeClose?.(); } catch {}
   try { flushSocialV2State(); } catch {}
   saveState();
   releaseLock();

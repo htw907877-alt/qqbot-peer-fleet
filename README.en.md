@@ -4,7 +4,7 @@
 
 **Let two AI agents coordinate naturally in the same QQ group — no talking over each other, no nickname spoofing, and zero-downtime model switching.**
 
-An open-source **dual-bot social & active-memory shell** for standard **OneBot v11** (NapCat / Lagrange / LLOneBot / SnowLuma) and **DeepSeek Harness (DSH)**
+An open-source, **DSH-free, zero-Python, pure Node.js** dual-bot social & active-memory shell for standard **OneBot v11** (NapCat / Lagrange / LLOneBot / SnowLuma) — works with any OpenAI-compatible API out of the box or dual-tracks with optional **DeepSeek Harness (DSH)**
 
 [简体中文](./README.md) | English
 
@@ -55,6 +55,7 @@ Walkthrough inside demo group `group:200000001` with `Bot-Alpha` and `Bot-Beta`:
 | **Memory & anti-spoofing** | Relies on display nicknames; anyone can rename to impersonate the admin | Event-sourced `userId` / `isOwner` / `isPeerBot` tags + 6 deterministic safety gates over triple-layer memory |
 | **Long-session cost** | Context grows unbounded; manual reset wipes recent state | Warm rollover drains distillation and checks card completeness before soft-resetting |
 | **Ops & hot-switching** | Changing models usually means editing files and restarting | Fleet Console (`:3202`) hot-switches models/fallback chains, rolls back memory snapshots, and manages cron jobs |
+| **Runtime dependencies** | Often tied to a heavy desktop host or Python vector stacks | **DSH-free & zero-Python**: any OpenAI-compatible API + built-in `node:sqlite` FTS5 (optional dual-track DSH) |
 | **Trial barrier** | Requires real QQ login, OneBot client, and LLM key first | Built-in `npm run demo:local` boots all 3 consoles locally in ~30s with Mock OneBot + Mock DSH |
 
 ---
@@ -74,28 +75,35 @@ The CLI prints the 3 `127.0.0.1` URLs and ephemeral random tokens. Press `Ctrl+C
 
 ---
 
-## Real Deployment Guide (4 Commands)
+## Real Deployment Guide (3 Commands, Zero DSH)
 
 Prerequisites:
-- Node.js `>= 22.13`
+- Node.js `>= 22.13` (includes built-in `node:sqlite` FTS5 — **no Python needed**)
+- Any OpenAI-compatible API endpoint (DeepSeek / OpenAI / Ollama / vLLM / etc.) — **no DSH required**
 - A running OneBot v11 client (NapCat / Lagrange / LLOneBot / SnowLuma) with distinct HTTP/WS ports for dual bots (e.g. `3000`/`3001` and `3002`/`3003`)
-- DeepSeek Harness (DSH)
 
 ```bash
-npm install        # 1. Install dependencies
-npm run init       # 2. Interactive wizard (supports custom OneBot URL/token, auto-detects DSH & SnowLuma)
-npm run setup:dsh  # 3. Install DSH presets & bundles (auto-backups; supports --restore)
-npm run up         # 4. Launch Bot 1 + Bot 2 + Fleet Console in one terminal (Ctrl+C stops all)
+npm install        # 1. Install dependencies (zero Python / zero proprietary SDK)
+npm run init       # 2. Interactive wizard (defaults to Direct mode; supports baseUrl & env var API key)
+npm run up         # 3. Launch Bot 1 + Bot 2 + Fleet Console in one terminal (Ctrl+C stops all)
+```
+
+Optional **DeepSeek Harness (DSH)** dual-track mode:
+
+```bash
+npm run setup:dsh                                       # Optional: install DSH presets & bundles (auto-backups)
+npm run switch:runtime -- --bot bot1 --engine direct    # Switch between 'direct' and 'dsh' safely
 ```
 
 Helpful CLI utilities:
 
 | Command | Purpose |
 | --- | --- |
-| `npm run doctor` | Read-only 6-layer check (Node, config symmetry, port conflicts, OneBot, DSH, utility LLM) |
+| `npm run doctor` | Read-only check (Direct mode skips DSH scan and checks API endpoints + OneBot directly) |
 | `npm run token` | Copy Fleet Console token to clipboard (`-- --bot1` / `-- --bot2` for single bot) |
 | `npm run sync:snowluma` | Re-sync ports/tokens from SnowLuma (flags duplicate port conflicts) |
-| `npm run setup:dsh -- --restore` | Restore `~/.dsh/profiles/<profile>` from the automatic backup |
+| `npm run switch:runtime -- --bot bot1 --engine direct` | Cross-platform safe engine switch with soft rollover handoff |
+| `npm run setup:dsh -- --restore` | Optional: restore `~/.dsh/profiles/<profile>` from automatic backup |
 
 <details>
 <summary>Advanced: Manual Config Reference</summary>
@@ -139,6 +147,8 @@ flowchart LR
 
 ### Key Modules & Highlights
 
+- **DSH-Free Direct Runtime (`src/runtime/direct-runtime.js` + `src/runtime/tool-registry.js`)**: Implements the full 18-method `RuntimeAdapter` contract over any OpenAI-compatible API; zero-IPC in-process `InMemoryTransport` tools; canonicalized frozen `tools[]` & static system prefix for cache stability; dynamic `contextWindow`-scaled hard rollover tokens, automatic 400 vision-rejection strip-and-retry, and dangling `tool_calls` crash recovery.
+- **Pure-Node Memory Tools Engine (`src/runtime/native-memory-tools.js` + `src/runtime/memosync-bridge.js`)**: Built-in `node:sqlite` + FTS5 (CJK bigram + short-word tokenizer) delivering all 5 note tools, 6 `edit_note` operations, `expected_checksum` optimistic locking, and atomic writes with zero Python subprocess overhead.
 - **Universal OneBot v11 Client (`src/onebot-client.js`)**: Pure `ws` forward WebSocket client — no proprietary SDK required.
 - **Dual-Bot Peer Coordination (`src/peer-coordination.js`)**: Explicit `@` priority, shared tie-breaking coordinator, second-after-first wake handoff, banter circuit breaker with 30-minute idle cooldown, and alarm bypass.
 - **Social-v2 State Machine (`src/social-v2.js`)**: Unread watermarks (`readThroughSeq`), inbound batching, autonomous wake/sleep control, quote attribution, and natural message pacing.

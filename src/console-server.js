@@ -586,6 +586,8 @@ export function startConsoleServer(deps) {
               role: rs.role ?? null,
               roleMode: rs.mode ?? 'active',
               dshReady: deps.dshReady,
+              runtimeEngine: deps.runtimeEngine || 'dsh',
+              runtimeReady: deps.dshReady,
               socialV2Paused: socialV2.paused,
             });
             return;
@@ -596,6 +598,8 @@ export function startConsoleServer(deps) {
             role: rs.role ?? null,
             roleMode: rs.mode ?? 'active',
             dshReady: deps.dshReady,
+            runtimeEngine: deps.runtimeEngine || 'dsh',
+            runtimeReady: deps.dshReady,
             ownerQQ: cfg.ownerQQ ?? null,
             allowGroups: cfg.allow?.groups ?? [],
             allowPrivate: cfg.allow?.private ?? [],
@@ -796,7 +800,7 @@ export function startConsoleServer(deps) {
             const group = (catalog?.groups ?? []).find((g) => g?.id === provider);
             const entry = (group?.models ?? []).find((m) => m?.id === model);
             const efforts = entry?.reasoning?.efforts ?? [];
-            // [2026-10-22] 用宽表过滤：codearts 公布的档位是 'on'，若仍按
+            // [2026-10-22] 用宽表过滤：toggle-provider 公布的档位是 'on'，若仍按
 // REASONING_EFFORT_OPTIONS（low/high/max）过滤，advertised 会变成空数组，
 // 控制台就回落到内置档位、显示出该 provider 根本不支持的选项。
             const advertised = efforts.map((e) => String(e?.id ?? '')).filter((id) => PROVIDER_EFFORT_OPTIONS.includes(id));
@@ -818,7 +822,7 @@ export function startConsoleServer(deps) {
             provider,
             model,
             // [2026-10-22] 显示「该 provider 实际会用的档位」，而不是全局值。
-            // provider 有覆盖时（如 codearts → on）二者不同，显示全局值会误导管理员：
+            // provider 有覆盖时（如 toggle-provider → on）二者不同，显示全局值会误导管理员：
             // 界面上写着 high，而实际下发的是 on。
             reasoningEffort: effortForProviderV2(cfg, provider),
             // 同时把全局值与覆盖表一并给出，便于控制台区分「全局默认」与「本通道覆盖」。
@@ -3664,6 +3668,7 @@ export function startConsoleServer(deps) {
           sendJson({ ok: true, message: '正在优雅落盘并退出桥接…' });
           setTimeout(() => {
             log('控制台：收到优雅关闭请求');
+            try { deps.onRuntimeClose?.(); } catch {}
             try { saveState(); } catch (error) { log('关闭前保存会话映射失败:', error?.message ?? error); }
             try { flushSocialV2State(); } catch (error) { log('关闭前保存二代会话状态失败:', error?.message ?? error); }
             releaseLock();
