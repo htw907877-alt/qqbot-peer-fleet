@@ -223,7 +223,7 @@ export function startConsoleServer(deps) {
     writeRoleContent,
     writeRoleState
   } = deps;
-    const port = cfg.consolePort ?? 3100;
+    const port = cfg.consolePort ?? 3200;
     const stickerNoteHistory = new Map();
     // 控制台鉴权：优先用 config.consoleToken，未配置则自动生成并持久化，不再默认无鉴权。
     // 使用 let 以便控制台内手动修改令牌后热更新。

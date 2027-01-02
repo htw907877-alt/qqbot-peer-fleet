@@ -1227,7 +1227,10 @@ export function createNativeMemoryEngine({
       replace_subsections: args.replace_subsections,
       eol: split.eol,
     });
-    const finalText = split.hasFrontmatter ? `${split.frontmatterBlock}${nextBody}` : nextBody;
+    const fmPrefix = split.hasFrontmatter
+      ? (/\r?\n$/.test(split.frontmatterBlock) ? split.frontmatterBlock : `${split.frontmatterBlock}${split.eol}`)
+      : '';
+    const finalText = split.hasFrontmatter ? `${fmPrefix}${nextBody}` : nextBody;
     atomicWriteNote(rec.absPath, finalText);
     const st = fs.statSync(rec.absPath);
     const updated = indexSingleFile(rec.relPath, rec.absPath, st);

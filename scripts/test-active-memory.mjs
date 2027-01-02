@@ -49,7 +49,7 @@ test('Gate 3 & 4: 非主人群聊窗拒绝写删 owner/explicit；主人窗支�
   const baseFacts = [
     { id: 'f001', tag: '偏好', text: '喝美式咖啡从不加糖', src: 'owner', date: '2026-12-08', conf: 'explicit' },
     { id: 'f002', tag: '雷区', text: '不要空洞彩虹屁', src: 'owner', date: '2026-12-08', conf: 'explicit' },
-    { id: 'f003', tag: '群梗', text: '群友老王爱发猫猫图', src: 'group:888', date: '2026-12-09', conf: 'inferred' }
+    { id: 'f003', tag: '群梗', text: '群友老王爱发表情图', src: 'group:888', date: '2026-12-09', conf: 'inferred' }
   ];
 
   // (a) 群聊仅非主人发言：企图写 src:owner、企图改 f001、企图删 f002 —— 必须全部拦下，仅放行 group:<qq>+inferred
@@ -409,7 +409,7 @@ test('Batch 1 ActiveMemory 加固: {{{定点数转义、tag DLP、F001大小写�
       memoryDir: tmp,
       botId: 'gemini',
       botName: 'Bot-Beta',
-      selfPronoun: '本喵',
+      selfPronoun: '小助手',
       ownerQQ: '100000001',
       peerQQ: '222',
       peerName: 'Bot-Alpha',
@@ -418,14 +418,14 @@ test('Batch 1 ActiveMemory 加固: {{{定点数转义、tag DLP、F001大小写�
       onUsage: () => { usageCalls += 1; },
       fetchImpl: async (_u, init) => {
         capturedPrompt = JSON.parse(init.body).messages.map((m) => m.content).join('\n');
-        return makeJsonResponse({ continuity_card: '## 主线\n本喵记住了Bot-Alpha的话。' });
+        return makeJsonResponse({ continuity_card: '## 主线\n小助手记住了Bot-Alpha的话。' });
       }
     });
     const dryRes = await am.consolidateNow({ force: true, dryRun: true });
     assert.equal(dryRes.ok, true);
     assert.equal(usageCalls, 0, 'dryRun 绝不能记入 formal onUsage');
     assert.match(capturedPrompt, /\[peer_bot:222\]/);
-    assert.match(capturedPrompt, /本喵/);
+    assert.match(capturedPrompt, /小助手/);
 
     turnBusy = true;
     const rbLocked = am.rollbackToArchive('20261213-120000');
@@ -471,7 +471,7 @@ test('Batch 1 ActiveMemory 加固: {{{定点数转义、tag DLP、F001大小写�
         memoryDir: fmDir,
         botId: 'gemini',
         botName: 'Bot-Beta',
-        selfPronoun: '本喵',
+        selfPronoun: '小助手',
         ownerQQ: '100000001',
         peerQQ: '222',
         peerName: 'Bot-Alpha',

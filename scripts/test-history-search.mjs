@@ -39,34 +39,34 @@ test('searchRawHistory: 严格通道隔离、参数校验、多关键词 AND 与
   try {
     const nowMs = Date.parse('2026-12-20T20:00:00+08:00');
     const prev = [
-      makeEv(1, 'group:200000001', '2026-12-18T10:00:00+08:00', '群友甲', '今天聊到猫猫换新记忆系统'),
-      makeEv(2, 'private:100000001', '2026-12-18T10:05:00+08:00', '主人', '私聊绝密猫猫暗号 XYZ'),
-      makeEv(3, 'group:999999', '2026-12-18T10:10:00+08:00', '外群', '外群猫猫记忆'),
-      makeEv(4, 'group:200000001', '2026-12-18T12:00:00+08:00', '群友乙', '重复边界猫猫记录')
+      makeEv(1, 'group:200000001', '2026-12-18T10:00:00+08:00', '群友甲', '今天聊到助手换新记忆系统'),
+      makeEv(2, 'private:100000001', '2026-12-18T10:05:00+08:00', '主人', '私聊绝密助手暗号 XYZ'),
+      makeEv(3, 'group:999999', '2026-12-18T10:10:00+08:00', '外群', '外群助手记忆'),
+      makeEv(4, 'group:200000001', '2026-12-18T12:00:00+08:00', '群友乙', '重复边界助手记录')
     ];
     const curr = [
-      makeEv(4, 'group:200000001', '2026-12-18T12:00:00+08:00', '群友乙', '重复边界猫猫记录'),
-      makeEv(5, 'group:200000001', '2026-12-01T12:00:00+08:00', '群友甲', '太久以前的猫猫记忆'),
-      makeEv(6, 'group:200000001', '2026-12-19T18:00:00+08:00', '群友甲', '昨晚猫猫说还要加记忆护栏'),
-      makeEv(7, 'group:200000001', '2026-12-20T12:00:00+08:00', '群友甲', '泄露 sk-1234567890abcdefghijklmnop 猫猫'),
-      makeEv(8, 'group:200000001', '2026-12-20T13:00:00+08:00', '群友丙', '只有猫猫没有另一个词')
+      makeEv(4, 'group:200000001', '2026-12-18T12:00:00+08:00', '群友乙', '重复边界助手记录'),
+      makeEv(5, 'group:200000001', '2026-12-01T12:00:00+08:00', '群友甲', '太久以前的助手记忆'),
+      makeEv(6, 'group:200000001', '2026-12-19T18:00:00+08:00', '群友甲', '昨晚助手说还要加记忆护栏'),
+      makeEv(7, 'group:200000001', '2026-12-20T12:00:00+08:00', '群友甲', '泄露 sk-1234567890abcdefghijklmnop 助手'),
+      makeEv(8, 'group:200000001', '2026-12-20T13:00:00+08:00', '群友丙', '只有助手没有另一个词')
     ];
     fs.writeFileSync(path.join(dir, 'raw-events.jsonl.1'), prev.join('\n') + '\n', 'utf8');
     fs.writeFileSync(path.join(dir, 'raw-events.jsonl'), curr.join('\n') + '\n', 'utf8');
 
     // 非法或通配 key 必须拒绝
     for (const bad of ['', 'all', 'group:*', 'private:abc', 'group:1,group:2']) {
-      assert.equal(searchRawHistory({ memoryDir: dir, key: bad, query: '猫猫', now: nowMs }).ok, false, bad);
+      assert.equal(searchRawHistory({ memoryDir: dir, key: bad, query: '助手', now: nowMs }).ok, false, bad);
     }
     // query 与 sender 不能同时为空
     assert.equal(searchRawHistory({ memoryDir: dir, key: 'group:200000001', now: nowMs }).ok, false);
 
     // 严格隔离：群聊查不到私聊与外群，也过滤掉超 7 天记录
-    const grp = searchRawHistory({ memoryDir: dir, key: 'group:200000001', query: '猫猫 记忆', days: 7, now: nowMs });
+    const grp = searchRawHistory({ memoryDir: dir, key: 'group:200000001', query: '助手 记忆', days: 7, now: nowMs });
     assert.equal(grp.ok, true);
     assert.deepEqual(grp.items.map((x) => x.seq), [1, 6]);
     assert.ok(!JSON.stringify(grp).includes('私聊绝密'));
-    assert.ok(!JSON.stringify(grp).includes('外群猫猫'));
+    assert.ok(!JSON.stringify(grp).includes('外群助手'));
 
     // .1 与当前文件边界去重
     const dup = searchRawHistory({ memoryDir: dir, key: 'group:200000001', query: '重复边界', now: nowMs });
@@ -224,7 +224,7 @@ test('MCP qq_search_history: 工具层直接拦截非法 key 与空查询', asyn
     await client.connect(transport);
     const badKeyRes = await client.callTool({
       name: 'qq_search_history',
-      arguments: { key: 'all', token: 'tok', query: '猫猫' }
+      arguments: { key: 'all', token: 'tok', query: '助手' }
     });
     assert.equal(badKeyRes.isError, true);
     assert.match(badKeyRes.content[0].text, /单一合法通道/);

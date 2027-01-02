@@ -25,6 +25,7 @@ export const DEFAULT_EMERGENCY_HARD_TOKENS = 180_000;
 
 const CONTEXT_OVERFLOW_RE = /(?:context.?length|maximum context|too many tokens|token limit|exceed(?:s|ed)?\s+(?:the\s+)?(?:max|model).*(?:context|token)|input is too long)/i;
 const VISION_REJECT_RE = /(?:image_url|image content|multimodal|vision|does not support image|unsupported.*image|invalid.*image|too many images|max(?:imum)?\s+images|image count|image limit)/i;
+const REASONING_REJECT_RE = /reasoning[_ -]?effort|(?:unknown|unexpected|unrecognized|unsupported|invalid|extra_forbidden)[^\n]{0,60}reasoning/i;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 /**
@@ -725,6 +726,8 @@ export function createDirectRuntimeAdapter({
       const emergencyHardTokens = effectiveHardTokensFor(modelId);
 
       let emergencyRolloverFired = false;
+      let effectiveEffort = sess.skipReasoningEffort ? undefined : effort;
+      let lastStepHadTools = false;
 
       for (let step = 1; step <= maxStepsPerTurn; step += 1) {
         if (turnAbort.signal.aborted) {
@@ -736,10 +739,12 @@ export function createDirectRuntimeAdapter({
 
         let stepResult = null;
         let retriedTextOnly = false;
-        const forceReasoningField = Boolean(effort) && /deepseek/i.test(modelId);
+        let retriedNoEffort = false;
+        let forceReasoningField = Boolean(effectiveEffort) && /deepseek/i.test(modelId);
 
         while (true) {
           stepTimedOutError = null;
+          forceReasoningField = Boolean(effectiveEffort) && /deepseek/i.test(modelId);
           const apiMessages = buildApiMessages(sess.systemPrompt, sess.history, { forceReasoningField });
           const body = {
             model: modelId,
@@ -749,7 +754,7 @@ export function createDirectRuntimeAdapter({
             stream_options: { include_usage: true },
             prompt_cache_key: sess.sessionId,
             user: sess.sessionId,
-            ...(effort ? { reasoning_effort: effort } : {}),
+            ...(effectiveEffort ? { reasoning_effort: effectiveEffort } : {}),
             ...(openAiTools.length > 0 ? { tools: openAiTools } : {}),
           };
 
@@ -770,12 +775,20 @@ export function createDirectRuntimeAdapter({
               method: 'POST',
               headers: buildAuthHeaders({ 'content-type': 'application/json' }),
               body: JSON.stringify(body),
+              redirect: 'error',
               signal: turnAbort.signal,
             });
 
             if (!res.ok) {
               const errBody = await res.text().catch(() => '');
               const errMsg = `HTTP ${res.status}: ${errBody.slice(0, 300)}`;
+              if (!retriedNoEffort && res.status === 400 && effectiveEffort && REASONING_REJECT_RE.test(errBody)) {
+                retriedNoEffort = true;
+                effectiveEffort = undefined;
+                sess.skipReasoningEffort = true;
+                log(`[direct-runtime] ${sess.sessionId} 模型不支持 reasoning_effort（400），自动剥离并重试`);
+                continue;
+              }
               if (!retriedTextOnly && res.status === 400 && VISION_REJECT_RE.test(errBody) && historyHasImages(sess.history)) {
                 retriedTextOnly = true;
                 const earlierHasImages = sess.history.some((m) => m !== userMsg && m?.role === 'user' && userContentHasImages(m.content));
@@ -880,6 +893,7 @@ export function createDirectRuntimeAdapter({
           appendJsonl(sess.sessionId, { kind: 'msg', ts: Date.now(), msg: assistantRecord });
         }
 
+        lastStepHadTools = stepResult.validToolCalls.length > 0;
         if (stepResult.validToolCalls.length === 0) {
           if (!emergencyRolloverFired && sess.lastPromptTokens >= emergencyHardTokens && typeof onEmergencyRollover === 'function') {
             emergencyRolloverFired = true;
@@ -968,6 +982,19 @@ export function createDirectRuntimeAdapter({
           appendJsonl(sess.sessionId, { kind: 'msg', ts: Date.now(), msg: syntheticUser });
         }
       }
+      if (lastStepHadTools && !turnAbort.signal.aborted) {
+        log(`⚠️ [direct-runtime] ${sess.sessionId} turn=${turn} 达到单回合工具步数上限（${maxStepsPerTurn}）`);
+        if (!emergencyRolloverFired && sess.lastPromptTokens >= emergencyHardTokens && typeof onEmergencyRollover === 'function') {
+          emergencyRolloverFired = true;
+          try {
+            onEmergencyRollover(sess.sessionId, {
+              reason: 'emergency_hard_tokens',
+              promptTokens: sess.lastPromptTokens,
+              threshold: emergencyHardTokens,
+            });
+          } catch {}
+        }
+      }
     } catch (err) {
       if (stepTimedOutError) {
         const msg = String(stepTimedOutError.message || err?.message || err);
@@ -1019,6 +1046,7 @@ export function createDirectRuntimeAdapter({
     try {
       const res = await fetchImpl(`${baseUrl}/models`, {
         headers: buildAuthHeaders(),
+        redirect: 'error',
         signal: signal || AbortSignal.timeout(3000),
       });
       if (res.ok) {
@@ -1218,8 +1246,14 @@ export function createDirectRuntimeAdapter({
         if (!sess) {
           return { result: { ok: false, error: { code: 'NOT_FOUND', message: `session ${sessionId} not found` } } };
         }
-        if (provider) sess.provider = String(provider);
-        if (model) sess.model = String(model);
+        if (provider && String(provider) !== sess.provider) {
+          sess.provider = String(provider);
+          sess.skipReasoningEffort = false;
+        }
+        if (model && String(model) !== sess.model) {
+          sess.model = String(model);
+          sess.skipReasoningEffort = false;
+        }
         if (reasoningEffort !== undefined) sess.reasoningEffort = String(reasoningEffort);
         sess.updatedAt = Date.now();
         appendJsonl(sessionId, {

@@ -505,3 +505,103 @@ test('DirectAgentRuntime distinguishes step timeout (error) from external abort 
     fs.rmSync(tmp2, { recursive: true, force: true });
   }
 });
+
+test('DirectAgentRuntime auto-strips unsupported reasoning_effort (400), passes redirect:error, and checks rollover at maxStepsPerTurn', async () => {
+  const tmp = makeTempDir();
+  const seenFetchOpts = [];
+  const seenBodies = [];
+  const rollovers = [];
+  let chatCalls = 0;
+
+  const mock = await startMockOpenAi((req, res, body) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'plain-model', context_window: 64_000 }] }));
+      return;
+    }
+    chatCalls += 1;
+    seenBodies.push(body);
+    if (chatCalls === 1) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Unknown parameter: reasoning_effort' } }));
+      return;
+    }
+    if (chatCalls === 2) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(sseChunk({ choices: [{ delta: { content: 'ok without effort' }, finish_reason: 'stop' }] }));
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    // Turn 2: verify reasoning_effort stays omitted
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(sseChunk({
+      choices: [{
+        delta: {
+          tool_calls: [{ index: 0, id: 'tc_max', type: 'function', function: { name: 'noop_tool', arguments: '{}' } }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+      usage: { prompt_tokens: 52_000, completion_tokens: 10 },
+    }));
+    res.end('data: [DONE]\n\n');
+  });
+
+  const wrappedFetch = (url, init = {}) => {
+    seenFetchOpts.push({ url: String(url), redirect: init.redirect });
+    return fetch(url, init);
+  };
+
+  const abort = new AbortController();
+  let adapter;
+  try {
+    adapter = createDirectRuntimeAdapter({
+      cfg: {
+        runtime: { engine: 'direct', baseUrl: mock.baseUrl, maxStepsPerTurn: 1 },
+        dsh: { provider: 'openai', model: 'plain-model', reasoningEffort: 'medium' },
+      },
+      rootDir: REPO_ROOT,
+      stateDir: tmp,
+      fetchImpl: wrappedFetch,
+      toolRegistry: {
+        openAiTools: [{ type: 'function', function: { name: 'noop_tool', description: 'noop', parameters: { type: 'object', properties: {} } } }],
+        toolNames: ['noop_tool'],
+        resolveToolName: (n) => n,
+        execute: async () => ({ text: 'done', images: [], isError: false }),
+        close: async () => {},
+      },
+      onEmergencyRollover: (sid, info) => rollovers.push({ sid, info }),
+    });
+
+    await adapter.callUnary('session.modelCatalog', {});
+    const created = await adapter.sessions.create({ agentPreset: 'qq-chat-v2' });
+    const sid = created.result.value.sessionId;
+
+    let endCount = 0;
+    const muxDone = (async () => {
+      for await (const env of adapter.events.mux({}, abort.signal)) {
+        if (env.payload.event.type === 'turn/end') {
+          endCount += 1;
+          if (endCount >= 2) { abort.abort(); break; }
+        }
+      }
+    })();
+
+    await adapter.sessions.prompt({ sessionId: sid, content: [{ type: 'text', text: 'turn 1' }] });
+    await adapter.sessions.prompt({ sessionId: sid, content: [{ type: 'text', text: 'turn 2 max steps' }] });
+    await muxDone;
+
+    assert.equal(seenBodies[0].reasoning_effort, 'medium');
+    assert.equal('reasoning_effort' in seenBodies[1], false, 'retry must omit reasoning_effort');
+    assert.equal('reasoning_effort' in seenBodies[2], false, 'subsequent turn must remember skipReasoningEffort');
+    assert.ok(seenFetchOpts.every((o) => o.redirect === 'error'), 'all direct fetchImpl calls must enforce redirect: error');
+    assert.ok(seenFetchOpts.some((o) => o.url.endsWith('/models')));
+    assert.ok(seenFetchOpts.some((o) => o.url.endsWith('/chat/completions')));
+    assert.equal(rollovers.length, 1, 'maxStepsPerTurn exhaustion with pending tool calls must still trigger hard rollover');
+    assert.equal(rollovers[0].info.reason, 'emergency_hard_tokens');
+  } finally {
+    abort.abort();
+    await adapter?.close?.();
+    await mock.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
 import { discoverDshPort } from './dsh-port-discovery.js';
 import { resolveRuntimeEngine } from './runtime/dsh-adapter.js';
+import { validateDirectBaseUrl } from './runtime/direct-runtime.js';
 import { atomicWriteJsonFile, readJsonSafe } from './core/file-store.js';
 import {
   SECURITY_HEADERS,
@@ -84,7 +85,7 @@ function isPidAlive(pid) {
   }
 }
 
-async function fetchJsonSafe(url, { method = 'GET', headers = {}, body, timeoutMs = 1500 } = {}) {
+async function fetchJsonSafe(url, { method = 'GET', headers = {}, body, timeoutMs = 1500, redirect } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -92,6 +93,7 @@ async function fetchJsonSafe(url, { method = 'GET', headers = {}, body, timeoutM
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(redirect ? { redirect } : {}),
       signal: ctl.signal,
     });
     const data = await res.json().catch(() => null);
@@ -529,16 +531,23 @@ export function createFleetConsoleServer(options = {}) {
         const cfg = readJsonSafe(bot.configFile, {});
         if (String(cfg?.runtime?.engine || '').toLowerCase() !== 'direct') continue;
         const base = String(cfg?.runtime?.baseUrl || '').trim().replace(/\/+$/, '');
-        if (!base || seenEndpoints.has(base)) continue;
-        seenEndpoints.add(base);
+        const provId = String(cfg?.runtime?.provider || cfg?.dsh?.provider || 'openai').trim() || 'openai';
+        const dedupeKey = `${provId}|${base}`;
+        if (!base || seenEndpoints.has(dedupeKey)) continue;
+        try {
+          validateDirectBaseUrl(base, { allowInsecureRemote: Boolean(cfg?.runtime?.allowInsecureRemote) });
+        } catch {
+          continue;
+        }
+        seenEndpoints.add(dedupeKey);
         const envName = String(cfg?.runtime?.apiKeyEnv || '').trim();
         const key = String(cfg?.runtime?.apiKey || (envName ? process.env[envName] : '') || process.env.PEER_FLEET_LLM_API_KEY || process.env.OPENAI_API_KEY || '').trim();
         const live = await fetchJsonSafe(`${base}/models`, {
           headers: key ? { authorization: `Bearer ${key}` } : {},
-          timeoutMs: 1200,
+          timeoutMs: 3500,
+          redirect: 'error',
         });
         if (!live.ok || !Array.isArray(live.data?.data)) continue;
-        const provId = String(cfg?.runtime?.provider || cfg?.dsh?.provider || 'openai').trim() || 'openai';
         const targetProv = ensureProv(provId, provId);
         for (const m of live.data.data) {
           const id = String(m?.id ?? '').trim();

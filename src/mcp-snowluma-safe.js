@@ -129,7 +129,7 @@ async function onebot(action, params = {}) {
 
 // 桥接控制台/内部 Agent API 访问：二代仿真模式的状态工具都通过这里读写桥接内存态。
 function agentApiBase() {
-  const port = Number(getConfig().consolePort) || 3100;
+  const port = Number(getConfig().consolePort) || 3200;
   return `http://127.0.0.1:${port}`;
 }
 function readConsoleToken() {

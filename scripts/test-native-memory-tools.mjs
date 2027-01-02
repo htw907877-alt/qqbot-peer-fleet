@@ -211,3 +211,28 @@ test('native-memory-tools blocks symlink/junction escape and directory cycles', 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('edit_note preserves newline after tight frontmatter delimiter', async () => {
+  const tmp = makeTempDir('peer-fleet-mem-tight-fm-');
+  const notesDir = path.join(tmp, 'bot1', 'notes');
+  fs.mkdirSync(notesDir, { recursive: true });
+  const fp = path.join(notesDir, 'tight.md');
+  fs.writeFileSync(fp, '---\ntitle: Tight\n---', 'utf8');
+
+  const engine = createNativeMemoryEngine({ project: 'bot1', dataDir: tmp });
+  try {
+    const res = await engine.execute('edit_note', {
+      identifier: 'notes/tight.md',
+      operation: 'append',
+      content: 'hello',
+    });
+    assert.equal(res.isError, false);
+    const updated = fs.readFileSync(fp, 'utf8');
+    assert.ok(updated.includes('---\n'), 'frontmatter closing delimiter must keep trailing newline');
+    assert.equal(updated.includes('---hello'), false, 'body must not concatenate onto frontmatter delimiter');
+    assert.ok(updated.includes('hello'));
+  } finally {
+    engine.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -11,9 +11,9 @@ An open-source, **DSH-free, zero-Python, pure Node.js** dual-bot social & active
 [![CI](https://github.com/htw907877-alt/qqbot-peer-fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/htw907877-alt/qqbot-peer-fleet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 22.13](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Protocol OneBot v11](https://img.shields.io/badge/Protocol-OneBot%20v11-5fa8ff)](#real-deployment-guide-4-commands)
+[![Protocol OneBot v11](https://img.shields.io/badge/Protocol-OneBot%20v11-5fa8ff)](#real-deployment-guide-3-commands-zero-dsh)
 
-[Screenshots](#console-preview) · [Walkthrough](#how-dual-bot-coordination-works) · [Comparison](#why-not-a-plain-single-turn-qq-bot) · [30s Sandbox](#30-second-zero-risk-local-sandbox) · [Deployment](#real-deployment-guide-4-commands) · [Architecture](#architecture)
+[Screenshots](#console-preview) · [Walkthrough](#how-dual-bot-coordination-works) · [Comparison](#why-not-a-plain-single-turn-qq-bot) · [30s Sandbox](#30-second-zero-risk-local-sandbox) · [Deployment](#real-deployment-guide-3-commands-zero-dsh) · [Architecture](#architecture)
 
 </div>
 
@@ -131,14 +131,17 @@ flowchart LR
   B1["qqbot-peer-fleet Bot 1<br/>Web Console :3200"]
   B2["qqbot-peer-fleet Bot 2<br/>Web Console :3201"]
   FC["Fleet Console<br/>:3202"]
-  DSH["DeepSeek Harness (DSH)<br/>Restricted Presets + MCP"]
-  MEM["Isolated Memory Dirs<br/>bm-data-peer-bot1 / bot2"]
+  LLM["Any OpenAI-Compatible API<br/>(Direct default · zero DSH)"]
+  DSH["DeepSeek Harness (optional dual-track)<br/>Restricted Presets + MCP"]
+  MEM["Isolated Memory Dirs<br/>bm-data-peer-bot1 / bot2<br/>(node:sqlite FTS5 · zero Python)"]
 
   QQ <-->|"HTTP / WS (distinct ports)"| B1
   QQ <-->|"HTTP / WS (distinct ports)"| B2
   B1 <-->|"Peer Claim & Handoff<br/>(coordinatorUrl / peerApiUrl)"| B2
-  B1 <--> DSH
-  B2 <--> DSH
+  B1 <-->|"Direct"| LLM
+  B2 <-->|"Direct"| LLM
+  B1 -.->|"Optional dual-track"| DSH
+  B2 -.->|"Optional dual-track"| DSH
   B1 --> MEM
   B2 --> MEM
   FC --> B1

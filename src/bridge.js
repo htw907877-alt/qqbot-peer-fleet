@@ -1072,7 +1072,7 @@ const LOCK_FILE = path.join(STATE_DIR, 'bridge.lock');
 function consolePortInUse() {
   try {
     const cfg = readJsonSafe(CONFIG_FILE, {});
-    const port = Number(cfg?.consolePort) || 3100;
+    const port = Number(cfg?.consolePort) || 3200;
     if (process.platform === 'win32') {
       const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
       return new RegExp(`[:.]${port}\\s+\\S+\\s+LISTENING`, 'i').test(out);
@@ -3859,7 +3859,7 @@ function isStallRetryExempt(key) {
 
     try {
       const st = getSocialV2State(key);
-      const port = Number(cfg.consolePort) || 3100;
+      const port = Number(cfg.consolePort) || 3200;
       const res = await fetch('http://127.0.0.1:' + port + path, {
         method: 'POST',
         headers: {

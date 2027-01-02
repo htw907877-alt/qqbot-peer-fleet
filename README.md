@@ -11,9 +11,9 @@
 [![CI](https://github.com/htw907877-alt/qqbot-peer-fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/htw907877-alt/qqbot-peer-fleet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 22.13](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Protocol OneBot v11](https://img.shields.io/badge/Protocol-OneBot%20v11-5fa8ff)](#真实部署指南4-步极简版)
+[![Protocol OneBot v11](https://img.shields.io/badge/Protocol-OneBot%20v11-5fa8ff)](#真实部署指南3-步免-dsh-直连版)
 
-[界面预览](#界面预览) · [协同分镜](#双-bot-群聊协同怎么运转) · [对比优势](#和普通单轮-qq-bot-有什么区别) · [30 秒免登录试玩](#30-秒零风险本地沙箱体验) · [真实部署](#真实部署指南4-步极简版) · [架构细节](#架构概览)
+[界面预览](#界面预览) · [协同分镜](#双-bot-群聊协同怎么运转) · [对比优势](#和普通单轮-qq-bot-有什么区别) · [30 秒免登录试玩](#30-秒零风险本地沙箱体验) · [真实部署](#真实部署指南3-步免-dsh-直连版) · [架构细节](#架构概览)
 
 </div>
 
@@ -135,14 +135,17 @@ flowchart LR
   B1["qqbot-peer-fleet Bot 1<br/>Web Console :3200"]
   B2["qqbot-peer-fleet Bot 2<br/>Web Console :3201"]
   FC["Fleet Console 总控制台<br/>:3202"]
-  DSH["DeepSeek Harness (DSH)<br/>受限预设 + MCP 工具"]
-  MEM["独立记忆目录<br/>bm-data-peer-bot1 / bot2"]
+  LLM["任意 OpenAI 兼容 API<br/>(Direct 模式默认 · 零 DSH)"]
+  DSH["DeepSeek Harness (可选双轨)<br/>受限预设 + MCP 工具"]
+  MEM["独立记忆目录<br/>bm-data-peer-bot1 / bot2<br/>(node:sqlite FTS5 · 零 Python)"]
 
   QQ <-->|"HTTP / WS (独立端口)"| B1
   QQ <-->|"HTTP / WS (独立端口)"| B2
   B1 <-->|"互信抽签 & 交棒<br/>(coordinatorUrl / peerApiUrl)"| B2
-  B1 <--> DSH
-  B2 <--> DSH
+  B1 <-->|"Direct 直连"| LLM
+  B2 <-->|"Direct 直连"| LLM
+  B1 -.->|"可选双轨"| DSH
+  B2 -.->|"可选双轨"| DSH
   B1 --> MEM
   B2 --> MEM
   FC --> B1

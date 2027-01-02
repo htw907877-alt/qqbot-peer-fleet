@@ -200,7 +200,8 @@ export async function createToolRegistry({
     log,
   });
   if (extBridge) {
-    closers.push(async () => { try { extBridge.close?.(); } catch {} });
+    // Close synchronous SQLite handles first so shutdown never drops pending db.close() behind async MCP teardowns
+    closers.unshift(async () => { try { extBridge.close?.(); } catch {} });
     for (const tool of extBridge.tools ?? []) {
       openAiTools.push(toOpenAiTool(tool.name, tool.description, tool.inputSchema));
       executors.set(tool.name, async (args, opts) => {

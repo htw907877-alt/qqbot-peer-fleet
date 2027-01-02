@@ -76,6 +76,8 @@ function renderBotCards(bots) {
   if (!wrap || !Array.isArray(bots)) return;
   wrap.innerHTML = bots.map((b) => {
     const statusCls = b.online ? 'ok' : 'err';
+    const isDirect = b.runtimeEngine === 'direct';
+    const engineLabel = isDirect ? 'Direct' : 'DSH';
     const dshTxt = b.dshReady === true ? '已就绪' : (b.dshReady === false ? '未就绪' : '离线');
     const slTxt = b.snowlumaOnline === true ? '在线' : (b.snowlumaOnline === false ? '异常' : '未知');
     const tail = (b.logsMeta?.bridgeTail || []).join('\n') || '暂无日志';
@@ -114,8 +116,8 @@ function renderBotCards(bots) {
             ${modelAlertHtml}
           </div>
           <div class="kv">
-            <div class="k">DSH / SnowLuma / 模式</div>
-            <div class="v">DSH ${esc(dshTxt)} · SL ${esc(slTxt)} · ${esc(b.mode || b.agentPreset || '-')}</div>
+            <div class="k">${esc(engineLabel)} / SnowLuma / 模式</div>
+            <div class="v">${esc(engineLabel)} ${esc(dshTxt)} · SL ${esc(slTxt)} · ${esc(b.mode || b.agentPreset || '-')}</div>
           </div>
           <div class="kv">
             <div class="k">24h 用量 & 最近轮次</div>
