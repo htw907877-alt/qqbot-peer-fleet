@@ -167,7 +167,7 @@ flowchart LR
 
 ## Verification & Privacy Gate
 
-GitHub Actions continuously runs checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`. Locally:
+GitHub Actions runs automatically on `ubuntu-latest` and `windows-latest`, with `macos-latest` available on demand via `workflow_dispatch`. Locally:
 
 | Command | Purpose |
 | --- | --- |

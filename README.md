@@ -171,7 +171,7 @@ flowchart LR
 
 ## 测试与隐私闸门
 
-GitHub Actions 在 `ubuntu-latest`、`windows-latest` 与 `macos-latest` 三平台自动执行验证。本地也可按需运行：
+GitHub Actions 在 `ubuntu-latest` 与 `windows-latest` 上自动执行验证，`macos-latest` 可通过 `workflow_dispatch` 按需手动触发。本地也可按需运行：
 
 | 命令 | 作用 |
 | --- | --- |
